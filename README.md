@@ -3,7 +3,8 @@
 Data preparation and visualization (FIEK, University of Prishtina, 2026/27) – Group 7.
 
 - **Phase I:** data preprocessing → `reports/report_phase1.md`
-- **Phase II:** anomaly detection – point, contextual and collective (temporal) anomalies → `reports/report_phase2.md`
+- **Phase II:** anomaly detection – point, contextual and collective (temporal) anomalies, and avoiding false
+  discoveries among them → `reports/report_phase2.md`
 
 ## Data set
 EEA Air Quality, country XK (Kosovo), E1a series (verified hourly measurements), 2019-01-01 → 2024-12-30:
@@ -23,7 +24,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt   # Linux/macOS: .venv/bin/python
 .venv/Scripts/python run_all.py
 ```
-The full pipeline runs in about ten minutes and writes `reports/report_phase1.md` and `reports/report_phase2.md`.
+The full pipeline runs in about fifteen minutes and writes `reports/report_phase1.md` and `reports/report_phase2.md`.
 One phase can be run with `.venv/Scripts/python run_all.py phase1` or `... phase2` (phase II reads the daily means of
 phase I, so phase I must have run once). Single steps can be re-run with e.g. `.venv/Scripts/python run_all.py p3`
 (each step reads the output of the previous one; the report of a phase is rebuilt only when all its steps run).
@@ -38,6 +39,9 @@ requirement on the pipeline outputs (run `run_all.py` first). `tests/test_outlie
 detection functions reproduce the results of the exercises (KNN customers, LOF and K-Means with `make_blobs`) and
 the lecture examples (Grubbs' test, Mahalanobis vs Euclidean distance);
 `tests/test_outputs_phase2.py` checks the phase II outputs (flags, evaluations, catalogue, report).
+`tests/test_false_discoveries.py` checks the statistics of o5 on known examples (Bonferroni and, as a comparison,
+Benjamini–Hochberg on the example of the 1995 paper, Pearson's skewness coefficient SK2, Bayes' base-rate formula,
+uniform χ² p-values for Gaussian data, stability) and the verified catalogue.
 
 ## Structure
 Every step has three modules with the same name, one per responsibility; each folder has a `first_phase/` and a
@@ -62,13 +66,15 @@ Every step has three modules with the same name, one per responsibility; each fo
 | II | `o2_contextual_anomalies` | contextual anomalies: robust z-score and LOF on the residuals of the context profile; contexts from station to station × month × day type and the regional level of the day (weather proxy); evaluated with injected wrong-season and wrong-station days |
 | II | `o3_collective_anomalies` | collective anomalies of the hourly series: isolated spike (threshold), stuck sensor (run length), drift (window, threshold); evaluated with injected faults and checked against the phase I rules |
 | II | `o4_anomaly_summary` | catalogue of all anomalies, overlap of the types, where and when they occur; `sections/second_phase/summary.py` writes the 1–2 page summary at the start of the report |
+| II | `o5_false_discoveries` | avoiding false discoveries: the rules on null data (multiple testing), base-rate fallacy (Bayes), winner's curse (fresh injections); every detection checked with independent evidence – significance (robust Mahalanobis on log values, Bonferroni as in Grubbs' test) and stability (repeated SRSWOR samples) for point and contextual anomalies, corroboration by another analyzer for spikes, raw signal for stuck sensors – each check chosen on the selection seeds and reported on fresh seeds; verdict per detection (false discovery, measurement error, real event, undetermined) |
 
 Other files: `src/utils.py` (shared helpers), `run_all.py` (runs steps → figures → sections and builds the report),
 `config.yaml` (all paths and parameters).
 
 Data layers: `data/bronze` (correct types) → `data/silver` (integrated, cleaned) → `data/gold` (hourly grid with
 imputation, aggregates, sample, features; phase II: `anomalies_point`, `anomalies_contextual`,
-`anomalies_temporal` and `anomaly_catalogue` with scores and 0/1 flags; no value is changed).
+`anomalies_temporal` and `anomaly_catalogue` with scores and 0/1 flags, `anomaly_catalogue_verified` and
+`anomalies_temporal_verified` with the verdict of every detection; no value is changed).
 
 Outputs: `reports/report_phase1.md` and `reports/report_phase2.md` (full reports), `reports/sections/` (one section per script),
 `reports/tables/` (CSV tables; phase II: `o1_*`–`o4_*`), `reports/figures/` (PNG figures), `reports/lineage.csv` (rows and nulls per step).

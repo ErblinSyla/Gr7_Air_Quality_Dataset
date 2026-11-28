@@ -1,8 +1,8 @@
 # Phase II report: anomaly detection in the air quality data of Kosovo
 
 **Data set:** the cleaned measurements of phase I (EEA Air Quality, country XK, E1a, CC BY 4.0): station-day means
-(`data/gold/daily.parquet`) and hourly series (`data/gold/hourly_long/`). This phase only **detects** anomalies; no
-value is changed or removed.
+(`data/gold/daily.parquet`) and hourly series (`data/gold/hourly_long/`). This phase **detects** anomalies and then
+removes the detections that are false discoveries (section 5); no measured value is changed or removed.
 
 **Approach.** An anomaly (outlier) is an object that differs from most other objects. Following the lecture it can be
 caused by a measurement error, by natural variation or by a different mechanism (a real pollution episode), and it has
@@ -14,6 +14,7 @@ one of three structures. Every structure needs its own representation of the dat
 | 2 | contextual | station-day relative to its station × month | robust z-score and LOF on the context residuals | wrong season, wrong station |
 | 3 | collective | hourly series of every station and pollutant | isolated-spike, stuck-sensor and drift detectors | spikes, frozen runs, drifts |
 | 4 | summary | all flags together | catalogue of all anomalies | – |
+| 5 | avoiding false discoveries | every detection as a test of "normal" | null data, Bonferroni (as Grubbs), skewness (SK2), Bayes (base rate), fresh injections; significance, stability (SRSWOR), corroboration, provenance | all of the above, chosen and reported on different seeds |
 
 The setting is **unsupervised** (no labels), so every method follows the three steps of the lecture – build a profile
 of normal behaviour, measure how far every observation is from it (the anomaly score), flag the largest scores – and
@@ -23,8 +24,8 @@ every parameter is chosen with **known anomalies injected into a copy of the dat
 
 ## Summary
 
-**Goal and data.** Detect – not remove – anomalies in the cleaned air-quality measurements of Kosovo (12 stations,
-2019–2024): station-day means for point and contextual anomalies, hourly series for collective anomalies.
+**Goal and data.** Detect anomalies – and remove the false discoveries among them, not the values – in the cleaned
+air-quality measurements of Kosovo (12 stations, 2019–2024): station-day means for point and contextual anomalies, hourly series for collective anomalies.
 
 **Approach.** The three types of anomalies of the lecture are detected separately, each with the representation of the
 data in which it is visible. Because the data has no labels, every method and parameter was chosen with known anomalies
@@ -66,8 +67,25 @@ PR-AUC; the chosen settings were then applied to the real data.
    instrument (F1 0.03) and is reported as a limitation.
 6. **The anomalies are both real events and faults.** The strongest regional event, 5 stations on the same day at the end of March 2020 with a low PM2.5/PM10 ratio, is the Central Asian dust incursion documented in the literature ([Tositti et al., 2022](https://acp.copernicus.org/articles/22/4047/2022/)). Other examples: an SO2 episode at one station
    (Mitrovica, May 2020), single-hour SO2 and NO peaks near industry and traffic, and runs of NO2 = 0 that were created
-   when phase I set small negative readings to zero. That is why nothing is removed: the reason for every anomaly
+   when phase I set small negative readings to zero. That is why no measured value is removed: the reason for every anomaly
    decides whether it is an error or an important pollution episode.
+7. **Avoiding false discoveries (section 5).** On simulated data without any anomaly, the 99th-percentile rule still
+   flags 133 days, while the Bonferroni correction (the idea of Grubbs' test)
+   flags practically none: without a correction for multiple testing, part of every list of anomalies is noise. Every
+   detection was therefore checked with independent evidence, evaluated on fresh injections: significance (χ² test on
+   log values, Bonferroni) and stability (repeated SRSWOR samples) for point and contextual anomalies (precision
+   0.47 → 0.59 and
+   0.29 → 0.59, at the cost of recall:
+   0.47 → 0.40 and
+   0.29 → 0.16; regional episodes such as the dust
+   of March 2020 are always kept), corroboration by another analyzer for spikes, and the raw signal for stuck sensors
+   (0.68 → 0.91). In the real data,
+   57 of 133 point, 110 of
+   133 contextual and 119 of
+   160 stuck-sensor station-days are false discoveries, and
+   250 of 2,260 station-days are removed from the catalogue. The rest are
+   labelled measurement error (41, proven by the raw data), real event
+   (1,083) or undetermined (886).
 
 **Limitations.** The injected anomalies are simplified models of real faults; there are no confirmed labels for the
 real data; the data set has no meteorological data (the other stations are used as a proxy); drift needs a reference
@@ -1067,4 +1085,398 @@ most of the technical faults.
 | Temporal anomalies: isolated-spike and stuck-sensor detectors; drift not flagged | drift cannot be separated from natural differences without a reference instrument |
 | Static thresholds (\|z\| > 3, χ², Grubbs) are not used | the data is not Gaussian; the χ² threshold marks several times the expected share |
 | Anomalies are flagged, not removed | many are real events (dust, smog, local emissions); removal needs the reason for every anomaly |
+
+
+## 5. Avoiding false discoveries
+
+Sections 1–4 *detect* anomalies; this section removes the detections that are **not real anomalies**. Seen as a
+statistical test, every detection is a decision about one object – a station-day, an hour, a run of hours – with the
+null hypothesis H0: *the object is normal*. A **false discovery** is a type I error: a normal object that is flagged.
+A missed anomaly is a type II error. Among the flagged objects the share of false discoveries is the **false discovery
+rate**, FDR = FP / (TP + FP) = 1 − precision.
+
+The lecture names three causes of an anomaly (week VI): a measurement error, a different mechanism (a real event) and
+natural variation ("values in the tails of a Gaussian distribution"). A detection caused by natural variation is a
+false discovery, and so is a detection whose claimed cause turns out to be wrong (a "frozen sensor" whose raw signal was
+moving). The lecture's rule is that anomalies caused by errors are corrected or removed, while anomalies from a
+different mechanism are of the greatest interest. This section therefore gives every detection one of four verdicts:
+**false discovery** (removed from the catalogue), **measurement error** (only where the raw data prove it),
+**real event** or **undetermined** (a real anomaly whose cause cannot be decided from the data, with the evidence in
+the column `reason`).
+
+The section is built from the methods of the lectures: the statistical approach of week VII (z-score threshold,
+Mahalanobis distance as the test statistic, Grubbs' test, which divides α by 2N because N values are tested – the same
+idea as the Bonferroni correction used here), the skewness coefficient and the log transform of week X, simple random
+sampling without replacement (weeks III and V) for the stability of a detection, and precision, recall and F1 of the
+exercises. Two additions come from basic statistics: Bayes' theorem (base-rate fallacy) and, only as a comparison, the
+Benjamini–Hochberg correction.
+
+### 5.1 Why the detections contain false discoveries
+**Multiple testing.** o1 and o2 test 13,266 station-days, o3 about 3.7 million hours. If a test
+has a false positive rate α, then on N normal objects it makes about α·N false discoveries, even when there is
+no anomaly at all. To show this, the rules were applied to **5 simulated data sets without any
+anomaly** (null data): a multivariate Gaussian with the robust covariance of the standardized log values of the real
+station-days, of the same size. On this data every flagged day is false by construction:
+
+
+| rule | false discoveries on null data (mean) | % of days | discoveries on real data | % of real days |
+|---|---|---|---|---|
+| 99th percentile of the LOF score (rule of o1–o2) | 133.0 | 1.003 | 133 | 1.003 |
+| \|z\| > 3 for any pollutant (static threshold) | 176.4 | 1.33 | 509 | 3.837 |
+| χ² test, α = 0.01 per day, no correction | 134.0 | 1.01 | 1284 | 9.679 |
+| χ² test, Bonferroni α = 0.05/N | 0.4 | 0.003 | 268 | 2.02 |
+| χ² test, Benjamini–Hochberg q = 0.05 | 0.4 | 0.003 | 907 | 6.837 |
+
+
+
+![o5_null_data](figures/o5_null_data.png)
+
+- The **percentile rule of o1–o2** always flags 1% of the days, so on data without anomalies it
+  makes 133 false discoveries. It ranks the days well (sections 1–2), but it does not
+  test whether the top 1% are really different.
+- The static threshold **|z| > 3** of the lecture is tested for 6 pollutants per day. It makes
+  176 false discoveries on null data, more than the 0.27% of a single test,
+  because six chances per day add up.
+- The **χ² test without a correction** keeps its promise on null data (≈ 1% at α = 0.01), but that still means
+  134 false days.
+- **Bonferroni** (every day must have p < α/N, the same idea as α/(2N) in Grubbs' test) makes
+  0.4 false discoveries: practically none. The probability of even one false
+  discovery among all N days stays below α. For comparison, the **Benjamini–Hochberg** correction, which allows a share
+  q of false discoveries among the discoveries, also makes 0.4. On the real data it is
+  less strict than Bonferroni (907 vs 268 days).
+
+**Skewness (week X).** The χ² test assumes a Gaussian. The pollutants are right-skewed, so a high but normal day would
+look extreme. Pearson's coefficient SK2 = 3·(mean − median)/sd of the station-day means, before and after log(1 + x):
+
+
+| pollutant | sk2_values | sk2_log_values |
+|---|---|---|
+| PM10 | 0.94 | 0.21 |
+| PM2_5 | 1.08 | 0.45 |
+| NO2 | 0.74 | -0.02 |
+| O3 | 0.01 | -0.76 |
+| SO2 | 0.71 | -0.14 |
+| CO | 0.89 | 0.63 |
+
+
+The log brings SK2 close to 0 for the right-skewed pollutants. O3 is already almost symmetric
+(SK2 = 0.01), and the log makes it left-skewed (-0.76). The test is
+therefore done on the log values, but it remains an approximation: on the real data the χ² test flags
+9.7% of the days at α = 0.01 and 5.1% at α = 0.001, many
+times the expected share. The tails are heavier than Gaussian, so the p-values are too small for many normal days. This
+is why the χ² test is not used alone. It is one piece of evidence together with stability (5.2).
+
+**Base-rate fallacy.** Real anomalies are rare. By Bayes' theorem, the probability that an alarm is real is
+P(anomaly | alarm) = TPR·π / (TPR·π + FPR·(1 − π)), where π is the share of real anomalies. With the recall (TPR) and
+the false positive rate of the point detector measured on fresh injections, P(anomaly | alarm) is 0.47 when
+1% of the days are anomalous, 0.08 at 0.1% and 0.91 at 10%:
+
+![o5_base_rate](figures/o5_base_rate.png)
+
+(For the spikes the curve passes the injected share of 0.1% at the precision of section 3.)
+The share of real anomalies in the real data is not known. If it is lower than the injected 1%, most alarms of the
+detectors are false, even with an F1 that looks good on the injected data.
+
+**Winner's curse.** o1–o3 chose every parameter as the best of many settings, and reported the F1 on the *same*
+injections. The best of many noisy estimates is usually too high. Every chosen setting was therefore evaluated again on
+**fresh injections** (seeds 101, 202, 303), which were never used for a choice:
+
+
+| type | f1_selection_seeds | f1_fresh_seeds | difference |
+|---|---|---|---|
+| point | 0.514 | 0.469 | -0.045 |
+| contextual | 0.3 | 0.292 | -0.007 |
+| spike | 0.31 | 0.318 | 0.008 |
+| stuck sensor | 0.786 | 0.789 | 0.002 |
+
+
+The point detector loses 0.045 F1 on fresh injections. It had the largest grid of settings,
+so it is also the most optimistic one. The other detectors lose almost nothing. The same check for every n_neighbors of
+LOF:
+
+
+| param | f1_selection | f1_fresh | rank_selection | rank_fresh |
+|---|---|---|---|---|
+| 5.0 | 0.482 | 0.444 | 3 | 4 |
+| 10.0 | 0.514 | 0.469 | 1 | 3 |
+| 15.0 | 0.492 | 0.479 | 2 | 1 |
+| 20.0 | 0.469 | 0.472 | 4 | 2 |
+| 30.0 | 0.429 | 0.444 | 5 | 5 |
+| 50.0 | 0.387 | 0.404 | 6 | 6 |
+| 100.0 | 0.292 | 0.302 | 7 | 7 |
+
+
+On fresh injections n_neighbors = 15 is first (0.479) and the chosen
+n_neighbors = 10 is rank 3 (0.469). The difference between the best
+values (about 0.01) is smaller than the spread between seeds. The *ranking* is stable (small and medium neighbourhoods
+are best, 50–100 are clearly worse), but the exact optimum is not a real finding. All numbers below are therefore
+reported on the fresh injections. The checks are chosen on the selection seeds and evaluated on the fresh ones.
+
+### 5.2 Checks of the detections
+Every detection is checked with evidence that the detector itself did not use. Every check is evaluated like the
+detectors, with injected anomalies whose labels are known. The check is chosen on the selection seeds and reported on
+the fresh seeds, with **F0.5** = (1 + β²)·P·R / (β²·P + R), β = 0.5. This is the F1 of the exercises (β = 1) with a
+weight: precision counts more than recall, because the goal of this step is to remove false discoveries. F1 is not
+suitable here: every check also removes a few true anomalies, and F1 weighs a lost true anomaly as much as a removed
+false one. With F1 no check of the point anomalies would be chosen, even one that removes two to three false alarms for
+every true one (see the tables; F1 is shown next to F0.5). Recall still counts, so a check that removes everything is not
+chosen.
+
+| Detection | Check | Idea |
+|---|---|---|
+| point (station-day) | significance + stability | the day is significantly far from the normal profile (robust Mahalanobis on the log values, χ² p-value, Bonferroni over all days) and it is flagged again in repeated random samples of the data |
+| contextual (station-day) | significance + stability | the same on the context residuals of section 2 |
+| isolated spike (hour) | corroboration | a plume or a fire raises pollutants that are measured by *different* analyzers of the station in the same hour; a fault of one analyzer does not. NO/NO2/NOx (one analyzer) and PM10/PM2.5 (one monitor) cannot confirm each other |
+| stuck sensor (run of hours) | provenance | the flat line must exist in the *raw* signal; a flat line that appears only after the cleaning of phase I is not a frozen analyzer (a chance test of the run length is shown as an explanation) |
+
+**Stability** uses sampling from the lectures: 20 simple random samples without replacement (SRSWOR),
+each with 80% of the days, are drawn; the detector runs on every sample alone. Stability
+is the share of the samples in which the day is flagged again by the same detector and threshold. A day that is only just above the threshold, or
+whose low density depends on a few neighbours, appears and disappears. It is fragile, and therefore a likely false
+discovery.
+
+**Point anomalies** (LOF, n_neighbors = 10; fresh injections):
+
+
+| check | precision | recall | f1 | F0.5 | false_discoveries |
+|---|---|---|---|---|---|
+| none (detector alone) | 0.468 | 0.471 | 0.469 | 0.468 | 71.3 |
+| stable ≥ 0.5 | 0.508 | 0.444 | 0.473 | 0.493 | 57.3 |
+| stable ≥ 0.7 | 0.538 | 0.429 | 0.477 | 0.512 | 49.0 |
+| stable ≥ 0.9 | 0.589 | 0.398 | 0.475 | 0.537 | 37.0 |
+| significant, Bonferroni α = 0.01 | 0.684 | 0.223 | 0.336 | 0.484 | 13.7 |
+| significant, Bonferroni α = 0.05 | 0.668 | 0.248 | 0.362 | 0.499 | 16.3 |
+| significant, Bonferroni α = 0.1 | 0.643 | 0.258 | 0.368 | 0.495 | 19.0 |
+| significant (α = 0.05) and stable ≥ 0.5 | 0.685 | 0.241 | 0.356 | 0.5 | 14.7 |
+
+
+Both kinds of evidence remove more false than true detections: significance removes the days that are locally sparse
+for LOF but not unusual for the multivariate model, and stability removes the borderline days. The stricter the check,
+the higher the precision and the lower the recall. (A further rule, PM2.5 above PM10 beyond the tolerance of phase
+I = physically impossible = measurement error, never fires: phase I already removed these hours.)
+**Choice (highest F0.5): stable ≥ 0.9**. Precision rises from 0.47 to
+0.59 (FDR from 0.53 to
+0.41), and recall falls from 0.47 to
+0.40.
+
+**Contextual anomalies** (LOF on the residuals of section 2; fresh injections):
+
+
+| check | precision | recall | f1 | F0.5 | false_discoveries |
+|---|---|---|---|---|---|
+| none (detector alone) | 0.291 | 0.293 | 0.292 | 0.291 | 95.0 |
+| stable ≥ 0.5 | 0.375 | 0.238 | 0.291 | 0.336 | 53.0 |
+| stable ≥ 0.7 | 0.414 | 0.193 | 0.263 | 0.336 | 35.7 |
+| stable ≥ 0.9 | 0.594 | 0.163 | 0.255 | 0.387 | 14.3 |
+| significant, Bonferroni α = 0.01 | 0.33 | 0.253 | 0.287 | 0.311 | 68.3 |
+| significant, Bonferroni α = 0.05 | 0.324 | 0.263 | 0.29 | 0.31 | 73.0 |
+| significant, Bonferroni α = 0.1 | 0.317 | 0.266 | 0.289 | 0.306 | 76.0 |
+| significant (α = 0.05) and stable ≥ 0.5 | 0.396 | 0.231 | 0.292 | 0.347 | 46.7 |
+
+
+Here significance separates little: at α = 0.05 it keeps 108 of 134
+flagged days. The residuals are robust z-scores with heavy tails, so most days in the top 1% have a tiny p-value.
+Stability separates much better: a wrong-season or wrong-station day stays unusual in every sample, while a normal day
+at the edge of its context group does not. **Choice (highest F0.5): stable ≥ 0.9**. Precision rises from
+0.29 to 0.59, at the cost of recall
+(0.29 → 0.16); F1 falls from
+0.29 to 0.25. The contextual detector was the least
+precise detector (71% of its alarms false), so the check removes most of its alarms: the
+remaining ones are much more reliable, but 44%
+of the real contextual anomalies that the detector found are removed as well. This is the price of the strict check, and the reason why the removed days stay in the catalogue
+with their reason.
+
+**Spikes** (t = 30; fresh injections; precision on hours, recall on spikes):
+
+
+| check | precision | recall | f1 | F0.5 | false_discoveries |
+|---|---|---|---|---|---|
+| none (detector alone) | 0.331 | 0.306 | 0.318 | 0.326 | 2282.7 |
+| not corroborated (other analyzer ≤ 2) | 0.465 | 0.25 | 0.325 | 0.397 | 1064.0 |
+| not corroborated (other analyzer ≤ 3) | 0.444 | 0.264 | 0.331 | 0.391 | 1226.0 |
+| not corroborated (other analyzer ≤ 5) | 0.415 | 0.278 | 0.333 | 0.378 | 1449.0 |
+| not corroborated (other analyzer ≤ 10) | 0.376 | 0.293 | 0.329 | 0.356 | 1796.3 |
+| not corroborated (other analyzer ≤ 20) | 0.347 | 0.301 | 0.322 | 0.337 | 2092.7 |
+
+
+On the injected data, 2,283 of 3,413 alarms are natural peaks.
+These are much more often corroborated by another analyzer than the injected faults are. But the check also has a
+cost: 18% of the injected faults that the detector found are corroborated *by chance* (another
+analyzer happens to change strongly in the same hour) and are lost. The lower the limit t of the other analyzer, the
+more false alarms are removed, but also the more real faults (14% at t = 3, 18%
+at t = 2). The grid stops at t = 2 on purpose: below about two robust standard deviations a change of
+another analyzer is ordinary hour-to-hour noise, and "corroborated" would only mean that another pollutant changed at
+all. **Choice:
+not corroborated (other analyzer ≤ 2)**. Precision rises from 0.33 to 0.47.
+A corroborated spike is not deleted as an anomaly. It is a **real short event** (e.g. traffic or a plume that raises NO
+and CO together), so it is a false discovery *of a sensor fault*. An uncorroborated spike is **undetermined**, a
+possible fault: a real plume can also reach only one analyzer, e.g. SO2 from a chimney near the station, and the data
+cannot tell the two apart.
+
+**Stuck sensors** (L = 4 h; fresh injections; precision on hours, recall on runs):
+
+
+| check | precision | recall | f1 | F0.5 | false_discoveries |
+|---|---|---|---|---|---|
+| none (detector alone) | 0.685 | 0.93 | 0.789 | 0.723 | 1093.7 |
+| raw signal also constant | 0.914 | 0.928 | 0.921 | 0.917 | 222.3 |
+
+
+Expected number of runs ≥ 4 equal values by chance (geometric null) and the flagged runs in the real data:
+
+
+| pollutant | expected_by_chance | flagged_runs | runs_of_zero | raw_varies | significant |
+|---|---|---|---|---|---|
+| CO | 2.829 | 22 | 0 | 0 | 0 |
+| NO | 2.424 | 1 | 0 | 0 | 0 |
+| NO2 | 1.605 | 137 | 136 | 124 | 62 |
+| NOx | 0.001 | 16 | 15 | 7 | 16 |
+| O3 | 0.594 | 0 | 0 | 0 | 0 |
+| PM10 | 0.0 | 1 | 1 | 0 | 1 |
+| PM2_5 | 0.0 | 1 | 1 | 0 | 1 |
+| SO2 | 0.812 | 6 | 0 | 0 | 0 |
+
+
+The provenance check removes almost all false discoveries of the stuck detector: precision rises from
+0.68 to 0.91, with practically the same
+recall. In the real data, 124 of the 137 flagged NO2 runs are runs of 0 whose
+**raw values varied**. Phase I set the small negative readings of a clean station to 0, which made the line flat after
+the cleaning. The analyzer was measuring noise around zero, not frozen (section 3.3 already pointed at this).
+**Choice: raw signal also constant**.
+
+The chance test (column `significant`: p = q^(L−1) < α/m with Bonferroni over all m runs) is shown, but it is **not used
+as a check**. Over millions of runs Bonferroni is so strict that a single 4-hour run in a series with coarse values can
+never be significant, although such runs occur many times more often than chance allows (e.g. CO:
+22 flagged runs where 2.8 are expected). As a check, it would remove real
+frozen runs.
+
+
+![o5_checks](figures/o5_checks.png)
+
+Summary of the chosen checks (fresh injections):
+
+
+| type | check | precision_before | recall_before | f1_before | fbeta_before | precision_after | recall_after | f1_after | fbeta_after |
+|---|---|---|---|---|---|---|---|---|---|
+| point | stable ≥ 0.9 | 0.468 | 0.471 | 0.469 | 0.468 | 0.589 | 0.398 | 0.475 | 0.537 |
+| contextual | stable ≥ 0.9 | 0.291 | 0.293 | 0.292 | 0.291 | 0.594 | 0.163 | 0.255 | 0.387 |
+| spike | not corroborated (other analyzer ≤ 2) | 0.331 | 0.306 | 0.318 | 0.326 | 0.465 | 0.25 | 0.325 | 0.397 |
+| stuck sensor | raw signal also constant | 0.685 | 0.93 | 0.789 | 0.723 | 0.914 | 0.928 | 0.921 | 0.917 |
+
+
+
+### 5.3 False discoveries removed from the real catalogue
+The chosen checks were applied to the real detections of sections 1–3:
+
+
+| type | false discovery | measurement error | real event | undetermined |
+|---|---|---|---|---|
+| point | 57 | 0 | 26 | 50 |
+| contextual | 110 | 0 | 0 | 23 |
+| spike (hours) | 0 | 0 | 1228 | 1075 |
+| stuck sensor (hours) | 871 | 222 | 0 | 0 |
+
+
+
+![o5_verdicts](figures/o5_verdicts.png)
+
+- **Point:** 57 of 133 days are not confirmed and
+  removed. 26 days belong to a **regional episode**: ≥ 3 stations flagged on the
+  same date (2020-03-20, 2020-03-27, 2020-03-28, 2020-03-29, 2020-05-15, 2021-02-17, 2021-08-17). They are kept as real events, also the 11 of them that
+  are not stable on their own: the stations are counted *before* any day is removed, because the agreement of several
+  independent stations is evidence of its own (like the second analyzer for a spike). It is strong evidence: if the
+  detector flagged days at random, a date with ≥ 3 flagged stations would be expected
+  0.1 times in the whole period; there are 7. The
+  dust episode of March 2020 (section 1.12) is therefore kept completely. A window of ±1 day is not used: by chance it
+  would already give 3 "regional" dates.
+- **Contextual:** 110 of 133 days are removed.
+  11 confirmed days repeat at the same station, pollutant and month in the same direction. This points to
+  an instrument problem, but without the log of the instrument it is not proven, so they stay undetermined with this
+  reason. The largest group: 3 days of O3 at XK0011A in 2023-06, all lower than usual.
+- **Spikes:** 1,228 of 2,303 spike hours are
+  corroborated by another analyzer (real short events), and 1,075 are isolated (possible faults,
+  undetermined).
+- **Stuck sensors:** 871 of 1,093 stuck hours
+  are false discoveries (the raw signal varied), and 222 hours are frozen in the raw signal
+  too.
+
+Station-days of the catalogue of section 4 by type, before and after removing the false discoveries (a spike day stays
+in the catalogue as a real event or an error):
+
+
+| type | detected | confirmed | removed | removed_pct |
+|---|---|---|---|---|
+| point | 133 | 76 | 57 | 42.857 |
+| contextual | 133 | 23 | 110 | 82.707 |
+| spike | 1885 | 1885 | 0 | 0.0 |
+| stuck sensor | 160 | 41 | 119 | 74.375 |
+
+
+Verdict of the station-days (the most serious verdict of the detections of the day):
+
+
+| verdict | station_days |
+|---|---|
+| real event | 1083 |
+| undetermined | 886 |
+| false discovery | 250 |
+| measurement error | 41 |
+
+
+Of the 2,260 station-days of the catalogue, **250 are removed**, because every detection of the
+day is a false discovery. They remain in `data/gold/anomaly_catalogue_verified.parquet` with `removed = true` and the
+reason, so the decision can be traced and reversed. Evidence on the kept days (a kept day can also carry a removed
+detection, e.g. a confirmed spike and an unconfirmed point anomaly):
+
+
+| reason | station_days |
+|---|---|
+| spike: corroborated by another analyzer | 1058 |
+| spike: isolated (possible fault) | 955 |
+| stuck: frozen raw signal | 41 |
+| point: regional episode | 26 |
+| point: not confirmed (stable ≥ 0.9) | 12 |
+| contextual: not confirmed (stable ≥ 0.9) | 12 |
+| contextual: repeated in the month (suspected instrument problem) | 11 |
+| stuck: raw signal varies | 4 |
+
+
+The removed point anomalies with the lowest stability (least reproducible), for example:
+
+
+| station_id | date | PM10 | PM2_5 | NO2 | O3 | SO2 | CO | p_point | stability_point |
+|---|---|---|---|---|---|---|---|---|---|
+| XK0012A | 2023-12-05 | 60.4 | 51.6 | 20.9 | 35.0 | 7.1 | 1.8 | 0.202 | 0.0 |
+| XK0003A | 2020-10-19 | 25.9 | 17.7 | 22.8 | 3.1 | 13.2 | 0.4 | 0.0 | 0.0 |
+| XK0006A | 2021-06-26 | 24.0 | 8.2 | 11.8 | 81.8 | 9.5 | 0.1 | 0.107 | 0.062 |
+| XK0001A | 2022-08-18 | 9.1 | 6.0 | 38.8 | 41.8 | 21.8 | 1.2 | 0.011 | 0.071 |
+| XK0012A | 2024-11-19 | 38.2 | 32.5 | 6.2 | 16.7 | 8.2 | 2.2 | 0.001 | 0.077 |
+| XK0008A | 2024-07-18 | 17.7 | 10.6 | 7.1 | 102.9 | 22.8 | 0.4 | 0.266 | 0.125 |
+| XK0002A | 2023-07-19 | 40.0 | 16.0 | 5.8 | 50.0 | 33.5 | 0.4 | 0.007 | 0.143 |
+| XK0002A | 2022-11-02 | 68.6 | 34.6 | 22.4 | 16.1 | 6.7 | 1.2 | 0.042 | 0.188 |
+| XK0012A | 2024-11-17 | 31.6 | 28.7 | 4.6 | 30.9 | 4.7 | 1.9 | 0.001 | 0.188 |
+| XK0008A | 2024-07-27 | 8.7 | 5.2 | 10.4 | 98.0 | 26.9 | 0.3 | 0.298 | 0.2 |
+
+
+These days are flagged only for some samples of the data: whether they are in the top 1% depends on which other days
+are present, not on the day itself. This is natural variation: the cause that the lecture does not count as a real
+anomaly.
+
+### 5.4 Decisions on false discoveries
+| Decision | Reason |
+|---|---|
+| Every detection is treated as a test of H0 "normal"; the false discoveries are the type I errors | there is no label; the error rate has to be controlled, not only the ranking |
+| Bonferroni correction (α/N) instead of a fixed α per object | on null data a fixed α or the percentile rule makes about α·N false discoveries, Bonferroni practically none; it is the idea of Grubbs' test of the lecture (α/2N) |
+| Benjamini–Hochberg only as a comparison | it is not part of the lectures; on null data it gives the same result as Bonferroni |
+| The test on log values | the pollutants are right-skewed (SK2 > 0, week X); the log brings SK2 close to 0 |
+| Every check evaluated with injected anomalies, chosen on the selection seeds and reported on fresh seeds | avoids the winner's curse of choosing and reporting on the same data |
+| F0.5 (the F1 of the exercises with more weight on precision) for the choice | the goal is to remove false discoveries; with F1 no check of the point anomalies would be chosen, while recall still prevents removing too much |
+| The chance test of stuck runs is shown, not used | Bonferroni over millions of runs would remove real frozen runs that are far more frequent than chance |
+| Stability with repeated SRSWOR samples | a real anomaly does not depend on which other days are in the data |
+| The χ² p-value is never used alone | the real data has heavier tails than a Gaussian (9.7% of the days below α = 0.01) |
+| A corroborated spike is a real event, not a fault | a fault of one analyzer cannot appear in an independent instrument at the same hour |
+| An isolated spike is undetermined, not a measurement error | a real plume can reach a single analyzer; "measurement error" only where the raw data prove it |
+| Regional episodes counted before the removal, on the same date | the agreement of ≥ 3 stations is independent evidence (0.1 such dates expected by chance); a ±1 day window would be too loose |
+| A flat line that exists only after cleaning is a false discovery | the raw signal shows that the analyzer was not frozen |
+| False discoveries are removed from the catalogue, the measurements are not changed | removing a detection is a decision about the alarm, not about the value; measurement errors are marked (`verdict`) so that the next analysis can exclude them |
 

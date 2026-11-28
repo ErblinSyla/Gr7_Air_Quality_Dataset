@@ -1,0 +1,6 @@
+rule,null_false_discoveries,null_max,null_pct,real_discoveries,real_pct
+99th percentile of the LOF score (rule of o1–o2),133.0,133,1.002563,133,1.002563
+|z| > 3 for any pollutant (static threshold),176.4,195,1.329715,509,3.836876
+"χ² test, α = 0.01 per day, no correction",134.0,157,1.010101,1284,9.678878
+"χ² test, Bonferroni α = 0.05/N",0.4,1,0.003015,268,2.020202
+"χ² test, Benjamini–Hochberg q = 0.05",0.4,1,0.003015,907,6.837027

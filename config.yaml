@@ -141,3 +141,18 @@ outliers:
   drift_t: [3, 4, 5]
   drift_baseline_days: 60                    # a reliable outlier is flagged by at least this many of the five methods
   seed: 42
+
+# Phase II: avoiding false discoveries (o5) – which of the detections of o1–o3 are not real anomalies.
+false_discoveries:
+  fresh_seeds: [101, 202, 303]        # new injections, never used to choose a setting (honest estimate of the error)
+  beta: 0.5                           # F-beta for the choice of a check: precision counts more than recall
+  alpha: [0.01, 0.05, 0.10]           # Bonferroni: chance of at least one false discovery among all tests (as Grubbs)
+  alpha_main: 0.05
+  fdr_q: 0.05                         # Benjamini–Hochberg, only as a comparison on the null data
+  null_replicates: 5                  # simulated data sets without any anomaly
+  subsamples: 20                      # repeated simple random samples without replacement (SRSWOR) for stability
+  subsample_frac: 0.8
+  stability_min: [0.5, 0.7, 0.9]      # share of the samples in which the day must be flagged again
+  corroboration_t: [2, 3, 5, 10, 20]     # spike score of another analyzer in the same hour that confirms a real event
+  regional_min_stations: 3            # a confirmed point anomaly at this many stations on one date = regional event
+  base_rates: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1]

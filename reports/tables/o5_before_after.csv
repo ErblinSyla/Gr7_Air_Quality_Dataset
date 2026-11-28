@@ -1,0 +1,5 @@
+type,check,precision_before,recall_before,f1_before,fbeta_before,precision_after,recall_after,f1_after,fbeta_after
+point,stable ≥ 0.9,0.467662,0.471178,0.469413,0.468361,0.588819,0.398496,0.475167,0.537343
+contextual,stable ≥ 0.9,0.291045,0.293233,0.292135,0.29148,0.594444,0.162907,0.254947,0.386794
+spike,not corroborated (other analyzer ≤ 2),0.331185,0.305661,0.317911,0.325744,0.465147,0.250225,0.325401,0.396956
+stuck sensor,raw signal also constant,0.684806,0.93,0.788757,0.722911,0.91414,0.928333,0.92117,0.916936
