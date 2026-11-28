@@ -11,12 +11,13 @@ The step
    F1 of a setting is when it is measured on the same injections on which it was chosen (fresh injections);
 2. checks every detection with evidence that is independent of the detector and evaluates every check with injected
    anomalies (chosen on the seeds of o1–o3, reported on fresh seeds):
-   - point and contextual anomalies: statistical significance (p-value of the robust Mahalanobis distance, with the
-     Benjamini–Hochberg correction for multiple testing) and stability (flagged again in subsamples of the data);
+   - point and contextual anomalies: statistical significance (p-value of the robust Mahalanobis distance of the
+     log values, with the Bonferroni correction for multiple testing – the idea of Grubbs' test) and stability
+     (flagged again in repeated simple random samples without replacement);
    - spikes: corroboration by another analyzer of the same station in the same hour (then it is a real short event,
      not a sensor fault);
    - stuck sensors: the flat line must also exist in the raw signal, and it must be longer than chance runs of equal
-     values allow (geometric null model, Benjamini–Hochberg);
+     values allow (geometric null model, Bonferroni);
 3. removes the false discoveries from the catalogue of o4 and gives every confirmed anomaly its likely cause (lecture:
    measurement error, real event of a different mechanism, or undetermined). Stored in
    data/gold/anomaly_catalogue_verified.parquet and data/gold/anomalies_temporal_verified.parquet; no measured value
@@ -42,7 +43,8 @@ from utils import CFG, TABLES, scan, table, write
 
 FD = CFG["false_discoveries"]
 P = O["threshold_percentile"]
-Q = FD["fdr_main"]
+A = FD["alpha_main"]
+Q = FD["fdr_q"]
 SERIES = o3.SERIES
 HOUR = timedelta(hours=1)
 DAY = ["station_id", "date"]
@@ -57,8 +59,8 @@ VERDICTS = ["false discovery", "measurement error", "real event", "undetermined"
 # ---------------------------------------------------------------- statistics ---------------------------------------
 
 def benjamini_hochberg(p: np.ndarray, q: float) -> np.ndarray:
-    """Benjamini–Hochberg procedure: which of m tests are discoveries when at most a share q of the discoveries may be
-    false (false discovery rate, FDR).
+    """Benjamini–Hochberg procedure (used only as a comparison on the null data): which of m tests are discoveries
+    when at most a share q of the discoveries may be false (false discovery rate, FDR).
 
     The p-values are sorted, p(1) ≤ … ≤ p(m); k is the largest rank with p(k) ≤ k/m · q, and the tests with the k
     smallest p-values are discoveries. Unlike Bonferroni (every p < α/m, which controls the chance of even one false
@@ -91,8 +93,8 @@ def mahalanobis_p(v: np.ndarray) -> np.ndarray:
 
 
 def fbeta(precision: float, recall: float, beta: float = FD["beta"]) -> float:
-    """F-beta = (1 + β²) · P · R / (β² · P + R); with β = 0.5 precision counts twice as much as recall, because the
-    goal of this step is to avoid false discoveries."""
+    """F-beta, the F1 of the exercises with a weight: (1 + β²) · P · R / (β² · P + R). β = 1 gives F1; with β = 0.5
+    precision counts more than recall, because the goal of this step is to remove false discoveries."""
     b2 = beta**2
     return (1 + b2) * precision * recall / (b2 * precision + recall) if precision + recall else 0.0
 
@@ -105,7 +107,7 @@ def precision_at_base_rate(tpr: float, fpr: float, prior: float) -> float:
 
 
 def day_scores(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
-    """Precision, recall, F1, F-beta, false positive rate and the number of false discoveries of a 0/1 decision."""
+    """Precision, recall, F1, F0.5, false positive rate and the number of false discoveries of a 0/1 decision."""
     m = precision_recall_f1(actual, predicted)
     fp = int((predicted & ~actual).sum())
     return {**m, "fbeta": fbeta(m["precision"], m["recall"]), "fpr": fp / (~actual).sum(),
@@ -121,15 +123,16 @@ def event_scores(event: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
 
 
 def stability(flag_subsample: Callable[[np.ndarray], np.ndarray], n: int, seed: int) -> np.ndarray:
-    """Share of `bootstrap` random subsamples (`bootstrap_frac` of the objects) in which an object is flagged again.
+    """Share of `subsamples` repeated samples in which an object is flagged again by the same detector and threshold.
 
-    A real anomaly stays anomalous when a fifth of the other objects is left out; a day that lies just above the
+    Every sample is a simple random sample without replacement (SRSWOR, lecture weeks III and V) of `subsample_frac`
+    of the objects; the detector runs on the sample alone. A real anomaly stays anomalous when a fifth of the other objects is left out; a day that lies just above the
     threshold, or whose low density depends on a few neighbours, appears and disappears – a fragile, likely false
     discovery."""
     rng = np.random.default_rng(seed)
     hits, seen = np.zeros(n), np.zeros(n)
-    size = round(FD["bootstrap_frac"] * n)
-    for _ in range(FD["bootstrap"]):
+    size = round(FD["subsample_frac"] * n)
+    for _ in range(FD["subsamples"]):
         idx = np.sort(rng.choice(n, size, replace=False))
         hits[idx] += flag_subsample(idx)
         seen[idx] += 1
@@ -143,7 +146,10 @@ def summarize(ev: pl.DataFrame, key: list[str]) -> pl.DataFrame:
 
 
 def choose(summary: pl.DataFrame, key: str) -> str:
-    """The check with the highest F-beta on the selection seeds (on a tie the first, i.e. the simpler one)."""
+    """The check with the highest F0.5 on the selection seeds (on a tie the first, i.e. the simpler one).
+
+    With F1 no check of the point anomalies would ever be chosen: every removed detection also loses a few true
+    anomalies, and F1 weighs a lost true anomaly as much as a removed false one."""
     sel = summary.filter(pl.col("set") == "selection")
     return sel.sort(pl.col("fbeta").round(6), descending=True, maintain_order=True)[key][0]
 
@@ -166,7 +172,7 @@ def null_data(x: np.ndarray, k: int) -> pl.DataFrame:
         return {f"{P:g}th percentile of the LOF score (rule of o1–o2)": flag(o1.lof_score(v, k), P).sum(),
                 "|z| > 3 for any pollutant (static threshold)": (np.abs(standardize(v)) > 3).any(axis=1).sum(),
                 "χ² test, α = 0.01 per day, no correction": (p < 0.01).sum(),
-                f"χ² test, Bonferroni α = {FD['alpha']:g}/N": bonferroni(p, FD["alpha"]).sum(),
+                f"χ² test, Bonferroni α = {A:g}/N": bonferroni(p, A).sum(),
                 f"χ² test, Benjamini–Hochberg q = {Q:g}": benjamini_hochberg(p, Q).sum()}
 
     null = [rules(rng.multivariate_normal(np.zeros(x.shape[1]), cov, n)) for _ in range(FD["null_replicates"])]
@@ -174,6 +180,19 @@ def null_data(x: np.ndarray, k: int) -> pl.DataFrame:
     return pl.DataFrame([{"rule": r, "null_false_discoveries": float(np.mean([s[r] for s in null])),
                           "null_max": int(max(s[r] for s in null)), "null_pct": 100 * float(np.mean([s[r] for s in null])) / n,
                           "real_discoveries": int(real[r]), "real_pct": 100 * real[r] / n} for r in real])
+
+
+def pearson_sk2(v: np.ndarray) -> np.ndarray:
+    """Pearson's coefficient of skewness with the median (lecture week X): SK2 = 3 · (mean − median) / sd, per column."""
+    return 3 * (v.mean(axis=0) - np.median(v, axis=0)) / v.std(axis=0, ddof=1)
+
+
+def skewness(x: np.ndarray) -> pl.DataFrame:
+    """SK2 of every pollutant of the station-days before and after the log transform log(1 + x).
+
+    The χ² p-values assume a (multivariate) Gaussian; a right-skewed pollutant (SK2 > 0, long tail of high values)
+    makes high but normal days look extreme. The log transform of the lecture brings SK2 close to 0."""
+    return pl.DataFrame({"pollutant": FEATURES, "sk2_values": pearson_sk2(x), "sk2_log_values": pearson_sk2(np.log1p(x))})
 
 
 def lof_k_fresh(x: np.ndarray) -> pl.DataFrame:
@@ -201,8 +220,9 @@ def day_checks(p: np.ndarray, stab: np.ndarray) -> dict[str, np.ndarray]:
     s0 = FD["stability_min"][0]
     out = {"none (detector alone)": np.ones(len(p), bool)}
     out |= {f"stable ≥ {s:g}": stab >= s for s in FD["stability_min"]}
-    out |= {f"significant, BH q = {q:g}": benjamini_hochberg(p, q) for q in FD["fdr_q"]}
-    out[f"significant (q = {Q:g}) and stable ≥ {s0:g}"] = out[f"significant, BH q = {Q:g}"] & out[f"stable ≥ {s0:g}"]
+    out |= {f"significant, Bonferroni α = {a:g}": bonferroni(p, a) for a in FD["alpha"]}
+    out[f"significant (α = {A:g}) and stable ≥ {s0:g}"] = (out[f"significant, Bonferroni α = {A:g}"]
+                                                          & out[f"stable ≥ {s0:g}"])
     return out
 
 
@@ -293,8 +313,8 @@ def stuck_evidence(h: pl.DataFrame, min_len: int) -> pl.DataFrame:
       of phase I (e.g. small negative readings set to 0) and the analyzer was not frozen.
     - p_run: probability of such a run by chance. Under H0 two consecutive hours are equal independently with the
       probability q of the series (coarse resolution, quiet periods), so a run of L equal values has probability
-      q^(L−1). Among millions of runs some long ones appear by chance, so the p-values are corrected with
-      Benjamini–Hochberg over all runs (significant).
+      q^(L−1). Among millions of runs some long ones appear by chance, so a run is significant only if
+      p < α/m over all m runs (Bonferroni).
     """
     next_hour = (pl.col("ts_utc").shift(-1) - pl.col("ts_utc")) == HOUR
     new_run = (pl.col("v") != pl.col("v").shift(1)) | (pl.col("ts_utc") - pl.col("ts_utc").shift(1) != HOUR)
@@ -307,15 +327,17 @@ def stuck_evidence(h: pl.DataFrame, min_len: int) -> pl.DataFrame:
                        (pl.col("value_raw").n_unique().over(*SERIES, "_run") == 1).alias("raw_constant"))
     x = x.with_columns((pl.col("q") ** (pl.col("run_len") - 1)).alias("p_run"))
     runs = x.group_by(*SERIES, "_run").agg(pl.col("p_run").first())
-    runs = runs.with_columns(pl.Series("significant", benjamini_hochberg(runs["p_run"].to_numpy(), Q)))
+    runs = runs.with_columns(pl.Series("significant", bonferroni(runs["p_run"].to_numpy(), A)))
     return x.join(runs.select(*SERIES, "_run", "significant"), on=[*SERIES, "_run"], how="left", maintain_order="left")
 
 
 def stuck_checks(e: pl.DataFrame) -> dict[str, np.ndarray]:
-    """True = the stuck alarm is kept."""
-    raw, sig = e["raw_constant"].to_numpy(), e["significant"].to_numpy()
-    return {"none (detector alone)": np.ones(e.height, bool), "raw signal also constant": raw,
-            f"significant, BH q = {Q:g}": sig, f"raw constant and significant (q = {Q:g})": raw & sig}
+    """True = the stuck alarm is kept.
+
+    The chance test (`significant`) is not a check: with Bonferroni over millions of runs a single 4-hour run can never
+    be significant in a series with coarse values, although such runs occur many times more often than chance allows
+    (`chance_runs`). It is reported as an explanation only."""
+    return {"none (detector alone)": np.ones(e.height, bool), "raw signal also constant": e["raw_constant"].to_numpy()}
 
 
 def evaluate_stuck(h: pl.DataFrame, min_len: int) -> pl.DataFrame:
@@ -514,8 +536,8 @@ def run() -> SimpleNamespace:
 
     before_after = pl.DataFrame([
         {"type": t, "check": chosen[t], **{f"{m}_before": fresh(t, "none (detector alone)")[m] for m in
-                                         ("precision", "recall", "fbeta")},
-         **{f"{m}_after": fresh(t, chosen[t])[m] for m in ("precision", "recall", "fbeta")}} for t in TYPES])
+                                         ("precision", "recall", "f1", "fbeta")},
+         **{f"{m}_after": fresh(t, chosen[t])[m] for m in ("precision", "recall", "f1", "fbeta")}} for t in TYPES])
     selection_f1 = {"point": pl.read_csv(TABLES / "o1_best_settings.csv").filter(pl.col("method") == "LOF")["f1"][0],
                     "contextual": o2_best["f1"], "spike": o3_best["spike"]["f1"],
                     "stuck sensor": o3_best["stuck sensor"]["f1"]}
@@ -546,6 +568,7 @@ def run() -> SimpleNamespace:
     return SimpleNamespace(
         n_days=days.height, n_hours=hourly.height, k=k, o2_best=o2_best, t_spike=t_spike, min_len=min_len,
         null=table(null_data(x, k), "o5_null_data"),
+        skew=table(skewness(x), "o5_skewness"),
         lof_k=table(lof_k_fresh(x), "o5_lof_k_fresh"),
         optimism=table(optimism, "o5_optimism"),
         base=table(base, "o5_base_rate"),
@@ -565,7 +588,7 @@ def run() -> SimpleNamespace:
                       .filter(pl.col("reason") != "").group_by("reason").len("station_days")
                       .sort("station_days", descending=True), "o5_reasons"),
         removed_examples=table(point.filter(pl.col("point_verdict") == "false discovery")
-                               .sort("p_point", descending=True).head(10)
+                               .sort("stability_point", "p_point", descending=[False, True]).head(10)
                                .select(*DAY, *FEATURES, "p_point", "stability_point"), "o5_point_false_discoveries"),
         n_detected=cat.height, n_removed=removed_days.height,
     )
