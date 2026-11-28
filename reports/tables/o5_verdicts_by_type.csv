@@ -1,0 +1,5 @@
+type,false discovery,measurement error,real event,undetermined
+point,71,0,12,50
+contextual,110,11,0,12
+spike (hours),0,1235,1068,0
+stuck sensor (hours),871,222,0,0

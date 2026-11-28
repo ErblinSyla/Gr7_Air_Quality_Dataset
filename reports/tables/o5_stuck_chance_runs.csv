@@ -1,0 +1,9 @@
+pollutant,expected_by_chance,flagged_runs,runs_of_zero,raw_varies,significant
+CO,2.829078,22,0,0,22
+NO,2.424293,1,0,0,1
+NO2,1.605329,137,136,124,96
+NOx,0.000526,16,15,7,16
+O3,0.594377,0,0,0,0
+PM10,0.000033,1,1,0,1
+PM2_5,0.000032,1,1,0,1
+SO2,0.812361,6,0,0,6
