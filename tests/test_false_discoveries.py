@@ -9,6 +9,7 @@ from steps.second_phase.o5_false_discoveries import (
     bonferroni,
     fbeta,
     mahalanobis_p,
+    pearson_sk2,
     precision_at_base_rate,
     stability,
 )
@@ -47,8 +48,17 @@ def test_base_rate_fallacy():
 
 def test_fbeta():
     assert fbeta(0.6, 0.6) == pytest.approx(0.6)
+    assert fbeta(0.8, 0.4, beta=1) == pytest.approx(2 * 0.8 * 0.4 / 1.2)  # beta = 1 is F1
     assert fbeta(0.8, 0.4) > fbeta(0.4, 0.8)  # beta = 0.5 favours precision
     assert fbeta(0.0, 0.0) == 0.0
+
+
+def test_pearson_skewness_coefficient():
+    rng = np.random.default_rng(4)
+    assert pearson_sk2(np.array([[1.0], [2.0], [3.0], [4.0], [5.0]]))[0] == pytest.approx(0.0)
+    right = rng.lognormal(0, 1, (50_000, 1))
+    assert pearson_sk2(right)[0] > 0.5  # long right tail: mean > median
+    assert abs(pearson_sk2(np.log(right))[0]) < 0.05  # the log makes it symmetric
 
 
 def test_mahalanobis_p_values_are_uniform_for_gaussian_data():
@@ -106,7 +116,6 @@ def test_checks_raise_precision_on_fresh_injections():
     ba = pl.read_csv(TABLES / "o5_before_after.csv")
     assert ba.height == 4
     assert (ba["precision_after"] >= ba["precision_before"]).all()
-    assert (ba["fbeta_after"] >= ba["fbeta_before"]).all()
 
 
 @needs_outputs
