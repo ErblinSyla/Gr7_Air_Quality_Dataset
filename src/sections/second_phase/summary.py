@@ -102,23 +102,25 @@ PR-AUC; the chosen settings were then applied to the real data.
    instrument (F1 {o3["drift"]["f1"]:.2f}) and is reported as a limitation.
 6. **The anomalies are both real events and faults.**{dust_text} Other examples: an SO2 episode at one station
    (Mitrovica, May 2020), single-hour SO2 and NO peaks near industry and traffic, and runs of NO2 = 0 that were created
-   when phase I set small negative readings to zero. That is why nothing is removed: the reason for every anomaly
+   when phase I set small negative readings to zero. That is why no measured value is removed: the reason for every anomaly
    decides whether it is an error or an important pollution episode.
 7. **Avoiding false discoveries (section 5).** On simulated data without any anomaly, the 99th-percentile rule still
-   flags {fd_null["null_false_discoveries"][0]:.0f} days, while the Bonferroni correction (the idea of Grubbs' test) flags practically none: without a
-   correction for multiple testing, part of every list of anomalies is noise. Every detection was therefore checked
-   with independent evidence, evaluated on fresh injections: significance (χ² test on log values, Bonferroni) and
-   stability (repeated SRSWOR samples) for point and contextual
-   anomalies (precision {fd["point"]["precision_before"]:.2f} → {fd["point"]["precision_after"]:.2f} and
-   {fd["contextual"]["precision_before"]:.2f} → {fd["contextual"]["precision_after"]:.2f}), corroboration by another
-   analyzer for spikes, and the raw signal for stuck sensors ({fd["stuck sensor"]["precision_before"]:.2f} →
-   {fd["stuck sensor"]["precision_after"]:.2f}). In the real data, {fd_counts["point"]["removed"]} of
-   {fd_counts["point"]["detected"]} point, {fd_counts["contextual"]["removed"]} of
+   flags {fd_null["null_false_discoveries"][0]:.0f} days, while the Bonferroni correction (the idea of Grubbs' test)
+   flags practically none: without a correction for multiple testing, part of every list of anomalies is noise. Every
+   detection was therefore checked with independent evidence, evaluated on fresh injections: significance (χ² test on
+   log values, Bonferroni) and stability (repeated SRSWOR samples) for point and contextual anomalies (precision
+   {fd["point"]["precision_before"]:.2f} → {fd["point"]["precision_after"]:.2f} and
+   {fd["contextual"]["precision_before"]:.2f} → {fd["contextual"]["precision_after"]:.2f}, at the cost of recall:
+   {fd["point"]["recall_before"]:.2f} → {fd["point"]["recall_after"]:.2f} and
+   {fd["contextual"]["recall_before"]:.2f} → {fd["contextual"]["recall_after"]:.2f}; regional episodes such as the dust
+   of March 2020 are always kept), corroboration by another analyzer for spikes, and the raw signal for stuck sensors
+   ({fd["stuck sensor"]["precision_before"]:.2f} → {fd["stuck sensor"]["precision_after"]:.2f}). In the real data,
+   {fd_counts["point"]["removed"]} of {fd_counts["point"]["detected"]} point, {fd_counts["contextual"]["removed"]} of
    {fd_counts["contextual"]["detected"]} contextual and {fd_counts["stuck sensor"]["removed"]} of
    {fd_counts["stuck sensor"]["detected"]} stuck-sensor station-days are false discoveries, and
    {fd_days.get("false discovery", 0):,} of {fd_total:,} station-days are removed from the catalogue. The rest are
-   labelled measurement error ({fd_days.get("measurement error", 0):,}), real event ({fd_days.get("real event", 0):,})
-   or undetermined ({fd_days.get("undetermined", 0):,}).
+   labelled measurement error ({fd_days.get("measurement error", 0):,}, proven by the raw data), real event
+   ({fd_days.get("real event", 0):,}) or undetermined ({fd_days.get("undetermined", 0):,}).
 
 **Limitations.** The injected anomalies are simplified models of real faults; there are no confirmed labels for the
 real data; the data set has no meteorological data (the other stations are used as a proxy); drift needs a reference

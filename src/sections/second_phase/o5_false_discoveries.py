@@ -37,21 +37,22 @@ def render(r: SimpleNamespace, figs: dict[str, str]) -> str:
     ba = {row["type"]: row for row in r.before_after.iter_rows(named=True)}
     counts = {row["type"]: row for row in r.counts.iter_rows(named=True)}
     verdicts = {row["type"]: row for row in r.verdicts.iter_rows(named=True)}
-    days = dict(r.day_verdicts.iter_rows())
     chance = r.chance
     no2 = chance.filter(pl.col("pollutant") == "NO2").row(0, named=True)
-    spike_none, stuck_none = fresh(r.spike_checks, NONE), fresh(r.stuck_checks, NONE)
+    spike_none = fresh(r.spike_checks, NONE)
+    t_low = min(FD["corroboration_t"])
+    loss_t3 = 1 - fresh(r.spike_checks, "not corroborated (other analyzer ≤ 3)")["recall"] / spike_none["recall"]
     ctx_sig = fresh(r.contextual_checks, f"significant, Bonferroni α = {FD['alpha_main']:g}")
     ctx_none = fresh(r.contextual_checks, NONE)
     spike = verdicts["spike (hours)"]
     stuck = verdicts["stuck sensor (hours)"]
     regional = r.reasons.filter(pl.col("reason") == "point: regional episode")
     n_regional = int(regional["station_days"].sum()) if regional.height else 0
-    repeated = r.reasons.filter(pl.col("reason") == "contextual: repeated in the month")
+    repeated = r.reasons.filter(pl.col("reason") == "contextual: repeated in the month (suspected instrument problem)")
     n_repeated = int(repeated["station_days"].sum()) if repeated.height else 0
     episodes = (r.point.filter(pl.col("point_reason") == "point: regional episode")["date"].unique().sort()
                 .cast(pl.String).to_list())
-    rep_rows = (r.context.filter(pl.col("contextual_reason") == "contextual: repeated in the month")
+    rep_rows = (r.context.filter(pl.col("contextual_reason") == "contextual: repeated in the month (suspected instrument problem)")
                 .group_by("station_id", "context_driver", pl.col("date").dt.strftime("%Y-%m").alias("month"))
                 .agg(pl.len().alias("days"), (pl.col("value") < pl.col("usual_value")).all().alias("low"))
                 .sort("days", "station_id", descending=[True, False]))
@@ -63,6 +64,10 @@ def render(r: SimpleNamespace, figs: dict[str, str]) -> str:
     skew = r.skew.with_columns(pl.col("sk2_values", "sk2_log_values").round(2))
     o3_skew = skew.filter(pl.col("pollutant") == "O3").row(0, named=True)
     co = chance.filter(pl.col("pollutant") == "CO").row(0, named=True)
+    reg = {row["rule"]: row for row in r.regional.iter_rows(named=True)}
+    reg_date, reg_window = list(reg.values())
+    lost_regional = r.point.filter((pl.col("point_reason") == "point: regional episode")
+                                   & (pl.col("stability_point") < 0.9)).height
     removed_examples = r.removed_examples.with_columns(pl.col("PM10", "PM2_5", "NO2", "O3", "SO2", "CO").round(1))
     return f"""
 ## 5. Avoiding false discoveries
@@ -78,7 +83,9 @@ natural variation ("values in the tails of a Gaussian distribution"). A detectio
 false discovery, and so is a detection whose claimed cause turns out to be wrong (a "frozen sensor" whose raw signal was
 moving). The lecture's rule is that anomalies caused by errors are corrected or removed, while anomalies from a
 different mechanism are of the greatest interest. This section therefore gives every detection one of four verdicts:
-**false discovery** (removed from the catalogue), **measurement error**, **real event** or **undetermined**.
+**false discovery** (removed from the catalogue), **measurement error** (only where the raw data prove it),
+**real event** or **undetermined** (a real anomaly whose cause cannot be decided from the data, with the evidence in
+the column `reason`).
 
 The section is built from the methods of the lectures: the statistical approach of week VII (z-score threshold,
 Mahalanobis distance as the test statistic, Grubbs' test, which divides α by 2N because N values are tested – the same
@@ -171,7 +178,9 @@ discovery.
 {md(fresh_table(r.point_checks))}
 Both kinds of evidence remove more false than true detections: significance removes the days that are locally sparse
 for LOF but not unusual for the multivariate model, and stability removes the borderline days. The stricter the check,
-the higher the precision and the lower the recall. **Choice (highest F0.5): {r.chosen["point"]}**. Precision rises from {ba["point"]["precision_before"]:.2f} to
+the higher the precision and the lower the recall. (A further rule, PM2.5 above PM10 beyond the tolerance of phase
+I = physically impossible = measurement error, never fires: phase I already removed these hours.)
+**Choice (highest F0.5): {r.chosen["point"]}**. Precision rises from {ba["point"]["precision_before"]:.2f} to
 {ba["point"]["precision_after"]:.2f} (FDR from {1 - ba["point"]["precision_before"]:.2f} to
 {1 - ba["point"]["precision_after"]:.2f}), and recall falls from {ba["point"]["recall_before"]:.2f} to
 {ba["point"]["recall_after"]:.2f}.
@@ -183,17 +192,28 @@ flagged days. The residuals are robust z-scores with heavy tails, so most days i
 Stability separates much better: a wrong-season or wrong-station day stays unusual in every sample, while a normal day
 at the edge of its context group does not. **Choice (highest F0.5): {r.chosen["contextual"]}**. Precision rises from
 {ba["contextual"]["precision_before"]:.2f} to {ba["contextual"]["precision_after"]:.2f}, at the cost of recall
-({ba["contextual"]["recall_before"]:.2f} → {ba["contextual"]["recall_after"]:.2f}). The contextual detector was the
-least precise detector ({1 - ctx_none["precision"]:.0%} of its alarms false), so this is where the most false discoveries are removed.
+({ba["contextual"]["recall_before"]:.2f} → {ba["contextual"]["recall_after"]:.2f}); F1 falls from
+{ba["contextual"]["f1_before"]:.2f} to {ba["contextual"]["f1_after"]:.2f}. The contextual detector was the least
+precise detector ({1 - ctx_none["precision"]:.0%} of its alarms false), so the check removes most of its alarms: the
+remaining ones are much more reliable, but {1 - ba["contextual"]["recall_after"] / ba["contextual"]["recall_before"]:.0%}
+of the real contextual anomalies that the detector found are removed as well. This is the price of the strict check, and the reason why the removed days stay in the catalogue
+with their reason.
 
 **Spikes** (t = {r.t_spike:g}; fresh injections; precision on hours, recall on spikes):
 {md(fresh_table(r.spike_checks))}
 On the injected data, {spike_none["false_discoveries"]:,.0f} of {spike_none["flagged"]:,.0f} alarms are natural peaks.
-These are much more often corroborated by another analyzer than the injected faults are. **Choice:
+These are much more often corroborated by another analyzer than the injected faults are. But the check also has a
+cost: {100 * r.spike_loss:.0f}% of the injected faults that the detector found are corroborated *by chance* (another
+analyzer happens to change strongly in the same hour) and are lost. The lower the limit t of the other analyzer, the
+more false alarms are removed, but also the more real faults ({100 * loss_t3:.0f}% at t = 3, {100 * r.spike_loss:.0f}%
+at t = {t_low:g}). The grid stops at t = {t_low:g} on purpose: below about two robust standard deviations a change of
+another analyzer is ordinary hour-to-hour noise, and "corroborated" would only mean that another pollutant changed at
+all. **Choice:
 {r.chosen["spike"]}**. Precision rises from {ba["spike"]["precision_before"]:.2f} to {ba["spike"]["precision_after"]:.2f}.
 A corroborated spike is not deleted as an anomaly. It is a **real short event** (e.g. traffic or a plume that raises NO
-and CO together), so it is a false discovery *of a sensor fault*. An uncorroborated spike remains a **measurement
-error**.
+and CO together), so it is a false discovery *of a sensor fault*. An uncorroborated spike is **undetermined**, a
+possible fault: a real plume can also reach only one analyzer, e.g. SO2 from a chimney near the station, and the data
+cannot tell the two apart.
 
 **Stuck sensors** (L = {r.min_len} h; fresh injections; precision on hours, recall on runs):
 {md(fresh_table(r.stuck_checks))}
@@ -221,13 +241,21 @@ The chosen checks were applied to the real detections of sections 1–3:
 {md(r.verdicts)}
 {figs["verdicts"]}
 - **Point:** {verdicts["point"]["false discovery"]} of {counts["point"]["detected"]} days are not confirmed and
-  removed. {n_regional} of the confirmed days belong to a **regional episode** (≥ {FD["regional_min_stations"]}
-  stations on the same date: {", ".join(episodes) or "none"}) and are real events.
+  removed. {n_regional} days belong to a **regional episode**: ≥ {FD["regional_min_stations"]} stations flagged on the
+  same date ({", ".join(episodes) or "none"}). They are kept as real events, also the {lost_regional} of them that
+  are not stable on their own: the stations are counted *before* any day is removed, because the agreement of several
+  independent stations is evidence of its own (like the second analyzer for a spike). It is strong evidence: if the
+  detector flagged days at random, a date with ≥ {FD["regional_min_stations"]} flagged stations would be expected
+  {reg_date["expected_dates_by_chance"]:.1f} times in the whole period; there are {reg_date["observed_dates"]}. The
+  dust episode of March 2020 (section 1.12) is therefore kept completely. A window of ±1 day is not used: by chance it
+  would already give {reg_window["expected_dates_by_chance"]:.0f} "regional" dates.
 - **Contextual:** {verdicts["contextual"]["false discovery"]} of {counts["contextual"]["detected"]} days are removed.
-  {n_repeated} confirmed days repeat at the same station, pollutant and month in the same direction, which is a
-  suspected instrument problem.{rep_text}
-- **Spikes:** {spike["real event"]:,} of {spike["real event"] + spike["measurement error"]:,} spike hours are
-  corroborated by another analyzer (real short events), and {spike["measurement error"]:,} remain isolated faults.
+  {n_repeated} confirmed days repeat at the same station, pollutant and month in the same direction. This points to
+  an instrument problem, but without the log of the instrument it is not proven, so they stay undetermined with this
+  reason.{rep_text}
+- **Spikes:** {spike["real event"]:,} of {spike["real event"] + spike["undetermined"]:,} spike hours are
+  corroborated by another analyzer (real short events), and {spike["undetermined"]:,} are isolated (possible faults,
+  undetermined).
 - **Stuck sensors:** {stuck["false discovery"]:,} of {stuck["false discovery"] + stuck["measurement error"]:,} stuck hours
   are false discoveries (the raw signal varied), and {stuck["measurement error"]:,} hours are frozen in the raw signal
   too.
@@ -261,6 +289,8 @@ anomaly.
 | Stability with repeated SRSWOR samples | a real anomaly does not depend on which other days are in the data |
 | The χ² p-value is never used alone | the real data has heavier tails than a Gaussian ({100 * r.p_calibration[0.01]:.1f}% of the days below α = 0.01) |
 | A corroborated spike is a real event, not a fault | a fault of one analyzer cannot appear in an independent instrument at the same hour |
+| An isolated spike is undetermined, not a measurement error | a real plume can reach a single analyzer; "measurement error" only where the raw data prove it |
+| Regional episodes counted before the removal, on the same date | the agreement of ≥ 3 stations is independent evidence ({reg_date["expected_dates_by_chance"]:.1f} such dates expected by chance); a ±1 day window would be too loose |
 | A flat line that exists only after cleaning is a false discovery | the raw signal shows that the analyzer was not frozen |
 | False discoveries are removed from the catalogue, the measurements are not changed | removing a detection is a decision about the alarm, not about the value; measurement errors are marked (`verdict`) so that the next analysis can exclude them |
 """
