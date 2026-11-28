@@ -158,7 +158,7 @@ one of three structures. Every structure needs its own representation of the dat
 | 2 | contextual | station-day relative to its station × month | robust z-score and LOF on the context residuals | wrong season, wrong station |
 | 3 | collective | hourly series of every station and pollutant | isolated-spike, stuck-sensor and drift detectors | spikes, frozen runs, drifts |
 | 4 | summary | all flags together | catalogue of all anomalies | – |
-| 5 | avoiding false discoveries | every detection as a test of "normal" | null data, Benjamini–Hochberg, Bayes (base rate), fresh injections; significance, stability, corroboration, provenance | all of the above, chosen and reported on different seeds |
+| 5 | avoiding false discoveries | every detection as a test of "normal" | null data, Bonferroni (as Grubbs), skewness (SK2), Bayes (base rate), fresh injections; significance, stability (SRSWOR), corroboration, provenance | all of the above, chosen and reported on different seeds |
 
 The setting is **unsupervised** (no labels), so every method follows the three steps of the lecture – build a profile
 of normal behaviour, measure how far every observation is from it (the anomaly score), flag the largest scores – and

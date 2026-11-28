@@ -41,7 +41,7 @@ def render(r: SimpleNamespace, figs: dict[str, str]) -> str:
     chance = r.chance
     no2 = chance.filter(pl.col("pollutant") == "NO2").row(0, named=True)
     spike_none, stuck_none = fresh(r.spike_checks, NONE), fresh(r.stuck_checks, NONE)
-    ctx_sig = fresh(r.contextual_checks, f"significant, BH q = {FD['fdr_main']:g}")
+    ctx_sig = fresh(r.contextual_checks, f"significant, Bonferroni α = {FD['alpha_main']:g}")
     ctx_none = fresh(r.contextual_checks, NONE)
     spike = verdicts["spike (hours)"]
     stuck = verdicts["stuck sensor (hours)"]
@@ -59,8 +59,10 @@ def render(r: SimpleNamespace, figs: dict[str, str]) -> str:
         " The largest group: {days} days of {driver} at {station} in {month}, all {how} than usual.".format(
             days=rep_rows["days"][0], driver=rep_rows["context_driver"][0], station=rep_rows["station_id"][0],
             month=rep_rows["month"][0], how="lower" if rep_rows["low"][0] else "higher"))
-    beta = FD["beta"]
-    q = FD["fdr_main"]
+    a = FD["alpha_main"]
+    skew = r.skew.with_columns(pl.col("sk2_values", "sk2_log_values").round(2))
+    o3_skew = skew.filter(pl.col("pollutant") == "O3").row(0, named=True)
+    co = chance.filter(pl.col("pollutant") == "CO").row(0, named=True)
     removed_examples = r.removed_examples.with_columns(pl.col("PM10", "PM2_5", "NO2", "O3", "SO2", "CO").round(1))
     return f"""
 ## 5. Avoiding false discoveries
@@ -78,10 +80,12 @@ moving). The lecture's rule is that anomalies caused by errors are corrected or 
 different mechanism are of the greatest interest. This section therefore gives every detection one of four verdicts:
 **false discovery** (removed from the catalogue), **measurement error**, **real event** or **undetermined**.
 
-The statistics of this section are standard tools for avoiding false discoveries (hypothesis tests, multiple-testing
-corrections, Bayes' theorem). Where they go beyond the lectures, they build on them: Grubbs' test already divides α by
-2N, the Mahalanobis distance gives the test statistic, and the log transform of right-skewed data (week X) makes the
-Gaussian model closer to the data.
+The section is built from the methods of the lectures: the statistical approach of week VII (z-score threshold,
+Mahalanobis distance as the test statistic, Grubbs' test, which divides α by 2N because N values are tested – the same
+idea as the Bonferroni correction used here), the skewness coefficient and the log transform of week X, simple random
+sampling without replacement (weeks III and V) for the stability of a detection, and precision, recall and F1 of the
+exercises. Two additions come from basic statistics: Bayes' theorem (base-rate fallacy) and, only as a comparison, the
+Benjamini–Hochberg correction.
 
 ### 5.1 Why the detections contain false discoveries
 **Multiple testing.** o1 and o2 test {r.n_days:,} station-days, o3 about {r.n_hours / 1e6:.1f} million hours. If a test
@@ -101,13 +105,21 @@ station-days, of the same size. On this data every flagged day is false by const
   because six chances per day add up.
 - The **χ² test without a correction** keeps its promise on null data (≈ 1% at α = 0.01), but that still means
   {chi["null_false_discoveries"]:.0f} false days.
-- **Bonferroni** (α/N, the same idea as α/(2N) in Grubbs' test) and **Benjamini–Hochberg** (FDR ≤ q) make
-  {bonf["null_false_discoveries"]:.1f} and {bh["null_false_discoveries"]:.1f} false discoveries: practically none.
+- **Bonferroni** (every day must have p < α/N, the same idea as α/(2N) in Grubbs' test) makes
+  {bonf["null_false_discoveries"]:.1f} false discoveries: practically none. The probability of even one false
+  discovery among all N days stays below α. For comparison, the **Benjamini–Hochberg** correction, which allows a share
+  q of false discoveries among the discoveries, also makes {bh["null_false_discoveries"]:.1f}. On the real data it is
+  less strict than Bonferroni ({bh["real_discoveries"]:,} vs {bonf["real_discoveries"]:,} days).
 
-On the real data the same χ² test flags {100 * r.p_calibration[0.01]:.1f}% of the days at α = 0.01 and
-{100 * r.p_calibration[0.001]:.1f}% at α = 0.001, many times the expected share. The pollution data has heavier tails
-than a Gaussian even after the log transform (see section 1.6), so the χ² p-values are too small for many normal days.
-This is why the χ² test is not used alone. It is used as one piece of evidence together with stability (5.2).
+**Skewness (week X).** The χ² test assumes a Gaussian. The pollutants are right-skewed, so a high but normal day would
+look extreme. Pearson's coefficient SK2 = 3·(mean − median)/sd of the station-day means, before and after log(1 + x):
+{md(skew)}
+The log brings SK2 close to 0 for the right-skewed pollutants. O3 is already almost symmetric
+(SK2 = {o3_skew["sk2_values"]:.2f}), and the log makes it left-skewed ({o3_skew["sk2_log_values"]:.2f}). The test is
+therefore done on the log values, but it remains an approximation: on the real data the χ² test flags
+{100 * r.p_calibration[0.01]:.1f}% of the days at α = 0.01 and {100 * r.p_calibration[0.001]:.1f}% at α = 0.001, many
+times the expected share. The tails are heavier than Gaussian, so the p-values are too small for many normal days. This
+is why the χ² test is not used alone. It is one piece of evidence together with stability (5.2).
 
 **Base-rate fallacy.** Real anomalies are rare. By Bayes' theorem, the probability that an alarm is real is
 P(anomaly | alarm) = TPR·π / (TPR·π + FPR·(1 − π)), where π is the share of real anomalies. With the recall (TPR) and
@@ -134,36 +146,42 @@ reported on the fresh injections. The checks are chosen on the selection seeds a
 
 ### 5.2 Checks of the detections
 Every detection is checked with evidence that the detector itself did not use. Every check is evaluated like the
-detectors, with injected anomalies whose labels are known. Because the goal is to *avoid false discoveries*, the checks
-are compared with **F0.5** = (1 + β²)·P·R / (β²·P + R), β = {beta:g}: precision counts twice as much as recall.
+detectors, with injected anomalies whose labels are known. The check is chosen on the selection seeds and reported on
+the fresh seeds, with **F0.5** = (1 + β²)·P·R / (β²·P + R), β = 0.5. This is the F1 of the exercises (β = 1) with a
+weight: precision counts more than recall, because the goal of this step is to remove false discoveries. F1 is not
+suitable here: every check also removes a few true anomalies, and F1 weighs a lost true anomaly as much as a removed
+false one. With F1 no check of the point anomalies would be chosen, even one that removes two to three false alarms for
+every true one (see the tables; F1 is shown next to F0.5). Recall still counts, so a check that removes everything is not
+chosen.
 
 | Detection | Check | Idea |
 |---|---|---|
-| point (station-day) | significance + stability | the day is significantly far from the normal profile (robust Mahalanobis on the log values, χ² p-value, Benjamini–Hochberg over all days) and it is flagged again in subsamples of the data |
+| point (station-day) | significance + stability | the day is significantly far from the normal profile (robust Mahalanobis on the log values, χ² p-value, Bonferroni over all days) and it is flagged again in repeated random samples of the data |
 | contextual (station-day) | significance + stability | the same on the context residuals of section 2 |
 | isolated spike (hour) | corroboration | a plume or a fire raises pollutants that are measured by *different* analyzers of the station in the same hour; a fault of one analyzer does not. NO/NO2/NOx (one analyzer) and PM10/PM2.5 (one monitor) cannot confirm each other |
-| stuck sensor (run of hours) | provenance + chance | the flat line must exist in the *raw* signal, and it must be longer than chance runs of equal values allow (geometric null, Benjamini–Hochberg over all runs) |
+| stuck sensor (run of hours) | provenance | the flat line must exist in the *raw* signal; a flat line that appears only after the cleaning of phase I is not a frozen analyzer (a chance test of the run length is shown as an explanation) |
 
-**Stability** is the share of {FD["bootstrap"]} random subsamples ({100 * FD["bootstrap_frac"]:.0f}% of the days) in
-which the day is flagged again by the same detector and threshold. A day that is only just above the threshold, or
+**Stability** uses sampling from the lectures: {FD["subsamples"]} simple random samples without replacement (SRSWOR),
+each with {100 * FD["subsample_frac"]:.0f}% of the days, are drawn; the detector runs on every sample alone. Stability
+is the share of the samples in which the day is flagged again by the same detector and threshold. A day that is only just above the threshold, or
 whose low density depends on a few neighbours, appears and disappears. It is fragile, and therefore a likely false
 discovery.
 
 **Point anomalies** (LOF, n_neighbors = {r.k}; fresh injections):
 {md(fresh_table(r.point_checks))}
-Both kinds of evidence remove more false than true detections. Significance (BH q = {q:g}) removes the days that are
-locally sparse for LOF but not unusual for the multivariate model, and stability removes the borderline days.
-**Choice: {r.chosen["point"]}**. Precision rises from {ba["point"]["precision_before"]:.2f} to
+Both kinds of evidence remove more false than true detections: significance removes the days that are locally sparse
+for LOF but not unusual for the multivariate model, and stability removes the borderline days. The stricter the check,
+the higher the precision and the lower the recall. **Choice (highest F0.5): {r.chosen["point"]}**. Precision rises from {ba["point"]["precision_before"]:.2f} to
 {ba["point"]["precision_after"]:.2f} (FDR from {1 - ba["point"]["precision_before"]:.2f} to
 {1 - ba["point"]["precision_after"]:.2f}), and recall falls from {ba["point"]["recall_before"]:.2f} to
 {ba["point"]["recall_after"]:.2f}.
 
 **Contextual anomalies** (LOF on the residuals of section 2; fresh injections):
 {md(fresh_table(r.contextual_checks))}
-Here significance does not separate anything: at q = {q:g} it keeps {ctx_sig["flagged"]:.0f} of
-{ctx_none["flagged"]:.0f} flagged days. The residuals are robust z-scores with heavy tails, so every day in the top 1%
-has a tiny p-value. Stability does separate: a wrong-season or wrong-station day stays unusual in every subsample, while
-a normal day at the edge of its context group does not. **Choice: {r.chosen["contextual"]}**. Precision rises from
+Here significance separates little: at α = {a:g} it keeps {ctx_sig["flagged"]:.0f} of {ctx_none["flagged"]:.0f}
+flagged days. The residuals are robust z-scores with heavy tails, so most days in the top 1% have a tiny p-value.
+Stability separates much better: a wrong-season or wrong-station day stays unusual in every sample, while a normal day
+at the edge of its context group does not. **Choice (highest F0.5): {r.chosen["contextual"]}**. Precision rises from
 {ba["contextual"]["precision_before"]:.2f} to {ba["contextual"]["precision_after"]:.2f}, at the cost of recall
 ({ba["contextual"]["recall_before"]:.2f} → {ba["contextual"]["recall_after"]:.2f}). The contextual detector was the
 least precise detector ({1 - ctx_none["precision"]:.0%} of its alarms false), so this is where the most false discoveries are removed.
@@ -185,9 +203,14 @@ The provenance check removes almost all false discoveries of the stuck detector:
 {ba["stuck sensor"]["precision_before"]:.2f} to {ba["stuck sensor"]["precision_after"]:.2f}, with practically the same
 recall. In the real data, {no2["raw_varies"]} of the {no2["flagged_runs"]} flagged NO2 runs are runs of 0 whose
 **raw values varied**. Phase I set the small negative readings of a clean station to 0, which made the line flat after
-the cleaning. The analyzer was measuring noise around zero, not frozen (section 3.3 already pointed at this). The chance
-test adds little: by chance far fewer runs than observed are expected for every pollutant, so the real runs are
-significant. **Choice: {r.chosen["stuck sensor"]}**, the simpler check with the same result.
+the cleaning. The analyzer was measuring noise around zero, not frozen (section 3.3 already pointed at this).
+**Choice: {r.chosen["stuck sensor"]}**.
+
+The chance test (column `significant`: p = q^(L−1) < α/m with Bonferroni over all m runs) is shown, but it is **not used
+as a check**. Over millions of runs Bonferroni is so strict that a single 4-hour run in a series with coarse values can
+never be significant, although such runs occur many times more often than chance allows (e.g. CO:
+{co["flagged_runs"]} flagged runs where {co["expected_by_chance"]:.1f} are expected). As a check, it would remove real
+frozen runs.
 
 {figs["checks"]}
 Summary of the chosen checks (fresh injections):
@@ -219,20 +242,23 @@ day is a false discovery. They remain in `data/gold/anomaly_catalogue_verified.p
 reason, so the decision can be traced and reversed. Evidence on the kept days (a kept day can also carry a removed
 detection, e.g. a confirmed spike and an unconfirmed point anomaly):
 {md(r.reasons)}
-The removed point anomalies with the largest p-value (least significant), for example:
+The removed point anomalies with the lowest stability (least reproducible), for example:
 {md(removed_examples)}
-Most of them are summer days with high O3 or winter days with high PM, i.e. the usual seasonal extremes of their
-station. They are rare in the whole data set, but they are not significant under the multivariate model, or they are
-not stable. This is natural variation: the cause that the lecture does not count as a real anomaly.
+These days are flagged only for some samples of the data: whether they are in the top 1% depends on which other days
+are present, not on the day itself. This is natural variation: the cause that the lecture does not count as a real
+anomaly.
 
 ### 5.4 Decisions on false discoveries
 | Decision | Reason |
 |---|---|
 | Every detection is treated as a test of H0 "normal"; the false discoveries are the type I errors | there is no label; the error rate has to be controlled, not only the ranking |
-| Corrections for multiple testing (Bonferroni, Benjamini–Hochberg) instead of a fixed α per object | on null data a fixed α or the percentile rule makes about α·N false discoveries; the corrections make practically none |
-| Benjamini–Hochberg (FDR) rather than Bonferroni (FWER) | Bonferroni protects against even one false discovery among {r.n_days:,} days and is therefore much stricter ({bonf["real_discoveries"]:,} vs {bh["real_discoveries"]:,} significant real days); for a list of alarms an accepted share of false alarms (FDR = {q:g}) is the right goal |
+| Bonferroni correction (α/N) instead of a fixed α per object | on null data a fixed α or the percentile rule makes about α·N false discoveries, Bonferroni practically none; it is the idea of Grubbs' test of the lecture (α/2N) |
+| Benjamini–Hochberg only as a comparison | it is not part of the lectures; on null data it gives the same result as Bonferroni |
+| The test on log values | the pollutants are right-skewed (SK2 > 0, week X); the log brings SK2 close to 0 |
 | Every check evaluated with injected anomalies, chosen on the selection seeds and reported on fresh seeds | avoids the winner's curse of choosing and reporting on the same data |
-| F0.5 instead of F1 for the choice | the goal of this step is precision; recall was optimised in o1–o3 |
+| F0.5 (the F1 of the exercises with more weight on precision) for the choice | the goal is to remove false discoveries; with F1 no check of the point anomalies would be chosen, while recall still prevents removing too much |
+| The chance test of stuck runs is shown, not used | Bonferroni over millions of runs would remove real frozen runs that are far more frequent than chance |
+| Stability with repeated SRSWOR samples | a real anomaly does not depend on which other days are in the data |
 | The χ² p-value is never used alone | the real data has heavier tails than a Gaussian ({100 * r.p_calibration[0.01]:.1f}% of the days below α = 0.01) |
 | A corroborated spike is a real event, not a fault | a fault of one analyzer cannot appear in an independent instrument at the same hour |
 | A flat line that exists only after cleaning is a false discovery | the raw signal shows that the analyzer was not frozen |

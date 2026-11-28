@@ -105,9 +105,10 @@ PR-AUC; the chosen settings were then applied to the real data.
    when phase I set small negative readings to zero. That is why nothing is removed: the reason for every anomaly
    decides whether it is an error or an important pollution episode.
 7. **Avoiding false discoveries (section 5).** On simulated data without any anomaly, the 99th-percentile rule still
-   flags {fd_null["null_false_discoveries"][0]:.0f} days, while Benjamini–Hochberg flags practically none: without a
+   flags {fd_null["null_false_discoveries"][0]:.0f} days, while the Bonferroni correction (the idea of Grubbs' test) flags practically none: without a
    correction for multiple testing, part of every list of anomalies is noise. Every detection was therefore checked
-   with independent evidence, evaluated on fresh injections: significance and stability for point and contextual
+   with independent evidence, evaluated on fresh injections: significance (χ² test on log values, Bonferroni) and
+   stability (repeated SRSWOR samples) for point and contextual
    anomalies (precision {fd["point"]["precision_before"]:.2f} → {fd["point"]["precision_after"]:.2f} and
    {fd["contextual"]["precision_before"]:.2f} → {fd["contextual"]["precision_after"]:.2f}), corroboration by another
    analyzer for spikes, and the raw signal for stuck sensors ({fd["stuck sensor"]["precision_before"]:.2f} →
