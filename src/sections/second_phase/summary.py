@@ -44,6 +44,11 @@ def render() -> str:
     episodes = read("o1_outlier_episodes")
     dust = episodes.filter(pl.col("date").cast(pl.String).str.starts_with("2020-03-2"))
     lof = best["LOF"]
+    fd = {r["type"]: r for r in read("o5_before_after").iter_rows(named=True)}
+    fd_counts = {r["type"]: r for r in read("o5_catalogue_before_after").iter_rows(named=True)}
+    fd_null = read("o5_null_data")
+    fd_days = dict(read("o5_station_days_by_verdict").iter_rows())
+    fd_total = sum(fd_days.values())
     overview = pl.DataFrame([
         {"type of anomaly": "point (station-day)", "chosen method": f"LOF, n_neighbors = {lof['param']:.0f}",
          "F1": lof["f1"], "PR-AUC": lof["pr_auc"], "found in the real data": f"{days['point']} station-days"},
@@ -64,8 +69,8 @@ def render() -> str:
     return f"""
 ## Summary
 
-**Goal and data.** Detect – not remove – anomalies in the cleaned air-quality measurements of Kosovo (12 stations,
-2019–2024): station-day means for point and contextual anomalies, hourly series for collective anomalies.
+**Goal and data.** Detect anomalies – and remove the false discoveries among them, not the values – in the cleaned
+air-quality measurements of Kosovo (12 stations, 2019–2024): station-day means for point and contextual anomalies, hourly series for collective anomalies.
 
 **Approach.** The three types of anomalies of the lecture are detected separately, each with the representation of the
 data in which it is visible. Because the data has no labels, every method and parameter was chosen with known anomalies
@@ -99,6 +104,20 @@ PR-AUC; the chosen settings were then applied to the real data.
    (Mitrovica, May 2020), single-hour SO2 and NO peaks near industry and traffic, and runs of NO2 = 0 that were created
    when phase I set small negative readings to zero. That is why nothing is removed: the reason for every anomaly
    decides whether it is an error or an important pollution episode.
+7. **Avoiding false discoveries (section 5).** On simulated data without any anomaly, the 99th-percentile rule still
+   flags {fd_null["null_false_discoveries"][0]:.0f} days, while Benjamini–Hochberg flags practically none: without a
+   correction for multiple testing, part of every list of anomalies is noise. Every detection was therefore checked
+   with independent evidence, evaluated on fresh injections: significance and stability for point and contextual
+   anomalies (precision {fd["point"]["precision_before"]:.2f} → {fd["point"]["precision_after"]:.2f} and
+   {fd["contextual"]["precision_before"]:.2f} → {fd["contextual"]["precision_after"]:.2f}), corroboration by another
+   analyzer for spikes, and the raw signal for stuck sensors ({fd["stuck sensor"]["precision_before"]:.2f} →
+   {fd["stuck sensor"]["precision_after"]:.2f}). In the real data, {fd_counts["point"]["removed"]} of
+   {fd_counts["point"]["detected"]} point, {fd_counts["contextual"]["removed"]} of
+   {fd_counts["contextual"]["detected"]} contextual and {fd_counts["stuck sensor"]["removed"]} of
+   {fd_counts["stuck sensor"]["detected"]} stuck-sensor station-days are false discoveries, and
+   {fd_days.get("false discovery", 0):,} of {fd_total:,} station-days are removed from the catalogue. The rest are
+   labelled measurement error ({fd_days.get("measurement error", 0):,}), real event ({fd_days.get("real event", 0):,})
+   or undetermined ({fd_days.get("undetermined", 0):,}).
 
 **Limitations.** The injected anomalies are simplified models of real faults; there are no confirmed labels for the
 real data; the data set has no meteorological data (the other stations are used as a proxy); drift needs a reference
