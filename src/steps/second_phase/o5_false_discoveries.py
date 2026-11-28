@@ -38,7 +38,15 @@ from sklearn.covariance import MinCovDet
 from steps.second_phase import o1_point_anomalies as o1
 from steps.second_phase import o2_contextual_anomalies as o2
 from steps.second_phase import o3_collective_anomalies as o3
-from steps.second_phase.common import FEATURES, O, event_metrics, flag, load_station_days, precision_recall_f1, standardize
+from steps.second_phase.common import (
+    FEATURES,
+    O,
+    event_metrics,
+    flag,
+    load_station_days,
+    precision_recall_f1,
+    standardize,
+)
 from utils import CFG, TABLES, scan, table, write
 
 FD = CFG["false_discoveries"]
@@ -396,16 +404,21 @@ def verify_days(flags: pl.DataFrame, p: np.ndarray, stab: np.ndarray, check: str
 
 
 def patterns(point: pl.DataFrame, context: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Causes that follow from several confirmed detections together.
+    """Causes that follow from several detections together.
 
-    A confirmed point anomaly at ≥ `regional_min_stations` stations on the same date is a real regional event (dust,
-    smog: a different mechanism, lecture week VI); a confirmed contextual anomaly that repeats (≥ 3 days of the same
-    station, pollutant and month in the same direction) is a suspected instrument problem."""
-    regional = (point.filter("point_confirmed").group_by("date").len("stations")
+    A point anomaly at ≥ `regional_min_stations` stations on the same date is a real regional event (dust, smog: a
+    different mechanism, lecture week VI). The stations are counted among *all* flagged days, before the checks remove
+    anything: the agreement of several independent stations is evidence of its own (by chance such a date is expected
+    less than once in the whole period, see `regional_chance`), so it overrides the check of the single day. A
+    confirmed contextual anomaly that repeats (≥ 3 days of the same station, pollutant and month in the same
+    direction) points to an instrument problem; without the instrument log it stays undetermined, with this reason."""
+    regional = (point.group_by("date").len("stations")
                 .filter(pl.col("stations") >= FD["regional_min_stations"]).select("date"))
+    in_regional = pl.col("date").is_in(regional["date"].to_list())
     point = point.with_columns(
-        pl.when((pl.col("point_verdict") == "undetermined") & pl.col("date").is_in(regional["date"].to_list()))
-        .then(pl.lit("real event")).otherwise(pl.col("point_verdict")).alias("point_verdict"))
+        pl.when(in_regional & (pl.col("point_verdict") != "measurement error")).then(pl.lit("real event"))
+        .otherwise(pl.col("point_verdict")).alias("point_verdict"),
+        (pl.col("point_confirmed") | in_regional).alias("point_confirmed"))
     point = point.with_columns(pl.when(pl.col("point_verdict") == "real event")
                                .then(pl.lit("point: regional episode")).otherwise(pl.col("point_reason"))
                                .alias("point_reason"))
@@ -415,11 +428,26 @@ def patterns(point: pl.DataFrame, context: pl.DataFrame) -> tuple[pl.DataFrame, 
     context = context.with_columns(pl.when(pl.col("contextual_confirmed")).then(repeated).otherwise(0).alias("_rep"))
     context = context.with_columns(
         pl.when((pl.col("contextual_verdict") == "undetermined") & (pl.col("_rep") >= 3))
-        .then(pl.lit("measurement error")).otherwise(pl.col("contextual_verdict")).alias("contextual_verdict"),
-        pl.when((pl.col("contextual_verdict") == "undetermined") & (pl.col("_rep") >= 3))
-        .then(pl.lit("contextual: repeated in the month")).otherwise(pl.col("contextual_reason"))
-        .alias("contextual_reason")).drop("_rep")
+        .then(pl.lit("contextual: repeated in the month (suspected instrument problem)"))
+        .otherwise(pl.col("contextual_reason")).alias("contextual_reason")).drop("_rep")
     return point, context
+
+
+def regional_chance(days: pl.DataFrame, point_days: int) -> pl.DataFrame:
+    """How many dates with ≥ `regional_min_stations` flagged stations are expected by chance, and how many there are.
+
+    If the detector flagged a share p of all station-days at random, the number of flagged stations on a date with n
+    measuring stations would be binomial(n, p); summing P(X ≥ m) over all dates gives the expected number of
+    "regional" dates by chance. The same with a window of ±1 day (a station counts if it is flagged on any of 3 days,
+    probability 1 − (1 − p)³) shows why the rule uses the single date."""
+    m = FD["regional_min_stations"]
+    p = point_days / days.height
+    n = days.group_by("date").len("n")["n"].to_numpy()
+    rows = []
+    for name, share in (("same date", p), ("window of ±1 day", 1 - (1 - p) ** 3)):
+        rows.append({"rule": f"≥ {m} stations, {name}", "share_flagged": share,
+                     "expected_dates_by_chance": float(stats.binom.sf(m - 1, n, share).sum())})
+    return pl.DataFrame(rows)
 
 
 def catalogue(point: pl.DataFrame, context: pl.DataFrame, hourly: pl.DataFrame) -> pl.DataFrame:
@@ -459,7 +487,8 @@ def verify_hourly(h: pl.DataFrame, t_alarm: float, t_corr: float | None, stuck: 
     """Verdict of every hourly alarm of o3 (spike or stuck).
 
     Spike: corroborated by another analyzer → real event (a real short peak, not a fault of the analyzer); else
-    measurement error. Stuck: not confirmed by the chosen check → false discovery; else measurement error."""
+    undetermined – a possible fault, but a real plume can also reach only one analyzer (e.g. SO2 near industry).
+    Stuck: not confirmed by the chosen check → false discovery; else measurement error (the raw signal proves it)."""
     score = o3.spike_score(h)
     alarms = score > t_alarm
     other = np.full(len(alarms), -np.inf)
@@ -472,16 +501,15 @@ def verify_hourly(h: pl.DataFrame, t_alarm: float, t_corr: float | None, stuck: 
     x = x.with_columns(pl.Series("stuck_confirmed", keep_stuck)).filter(pl.col("spike") | pl.col("stuck"))
     return x.with_columns(
         pl.when(~pl.col("spike")).then(None).when(corroborated).then(pl.lit("real event"))
-        .otherwise(pl.lit("measurement error")).alias("spike_verdict"),
+        .otherwise(pl.lit("undetermined")).alias("spike_verdict"),
         pl.when(~pl.col("stuck")).then(None).when(~pl.col("stuck_confirmed")).then(pl.lit("false discovery"))
         .otherwise(pl.lit("measurement error")).alias("stuck_verdict"),
-    ).with_columns(
-        pl.when(pl.col("stuck_verdict") == "false discovery")
-        .then(pl.when(~pl.col("raw_constant")).then(pl.lit("stuck: raw signal varies"))
-              .otherwise(pl.lit("stuck: run not longer than chance")))
-        .when(pl.col("spike_verdict") == "real event").then(pl.lit("spike: corroborated by another analyzer"))
-        .when(pl.col("spike_verdict") == "measurement error").then(pl.lit("spike: isolated"))
-        .otherwise(pl.lit("stuck: frozen raw signal")).alias("reason"))
+    ).with_columns(pl.concat_str(
+        pl.when(pl.col("spike_verdict") == "real event").then(pl.lit("spike: corroborated by another analyzer"))
+        .when(pl.col("spike")).then(pl.lit("spike: isolated (possible fault)")),
+        pl.when(pl.col("stuck_verdict") == "false discovery").then(pl.lit("stuck: raw signal varies"))
+        .when(pl.col("stuck")).then(pl.lit("stuck: frozen raw signal")),
+        separator="; ", ignore_nulls=True).alias("reason"))
 
 
 # ---------------------------------------------------------------- pipeline -----------------------------------------
@@ -525,7 +553,10 @@ def run() -> SimpleNamespace:
     stuck = stuck_evidence(hourly, min_len)
     alarms = verify_hourly(hourly, t_spike, corr_t, stuck, chosen["stuck sensor"])
     write(alarms.drop("value_raw"), "gold", "anomalies_temporal_verified")
+    chance_regional = regional_chance(days, point.height)
     point, context = patterns(point, context)
+    observed_regional = point.group_by("date").len("stations").filter(
+        pl.col("stations") >= FD["regional_min_stations"]).height
     cat = catalogue(point, context, alarms)
     write(cat, "gold", "anomaly_catalogue_verified")
 
@@ -578,6 +609,9 @@ def run() -> SimpleNamespace:
         stuck_checks=table(stuck_ev, "o5_stuck_checks"),
         chosen=chosen, before_after=table(before_after, "o5_before_after"),
         chance=table(chance_runs(stuck, min_len), "o5_stuck_chance_runs"),
+        regional=table(chance_regional.with_columns(pl.lit(observed_regional).alias("observed_dates")),
+                       "o5_regional_chance"),
+        spike_loss=1 - fresh("spike", chosen["spike"])["recall"] / fresh("spike", "none (detector alone)")["recall"],
         point=point, context=context, alarms=alarms, catalogue=cat,
         p_calibration={a: float((p_point < a).mean()) for a in (0.01, 0.001)},
         verdicts=table(by_type_verdict, "o5_verdicts_by_type"),

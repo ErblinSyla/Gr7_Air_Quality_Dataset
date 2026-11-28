@@ -153,6 +153,6 @@ false_discoveries:
   subsamples: 20                      # repeated simple random samples without replacement (SRSWOR) for stability
   subsample_frac: 0.8
   stability_min: [0.5, 0.7, 0.9]      # share of the samples in which the day must be flagged again
-  corroboration_t: [3, 5, 10, 20]     # spike score of another analyzer in the same hour that confirms a real event
+  corroboration_t: [2, 3, 5, 10, 20]     # spike score of another analyzer in the same hour that confirms a real event
   regional_min_stations: 3            # a confirmed point anomaly at this many stations on one date = regional event
   base_rates: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1]
