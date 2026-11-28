@@ -132,3 +132,21 @@ def test_stuck_false_discoveries_have_a_varying_raw_signal():
     false = alarms.filter(pl.col("stuck_verdict") == "false discovery")
     assert false.height > 0 and (~false["raw_constant"]).all()
     assert (alarms.filter(pl.col("spike_verdict") == "real event")["other_analyzer_score"] > 0).all()
+
+
+@needs_outputs
+def test_regional_episodes_are_never_removed():
+    cat = scan("gold", "anomaly_catalogue_verified").collect().filter("point")
+    dates = cat.group_by("date").len().filter(pl.col("len") >= CFG["false_discoveries"]["regional_min_stations"])
+    regional = cat.filter(pl.col("date").is_in(dates["date"].to_list()))
+    assert regional.height > 0
+    assert (regional["point_verdict"] == "real event").all() and regional["point confirmed"].all()
+    assert not regional["removed"].any()
+
+
+@needs_outputs
+def test_measurement_error_only_where_the_raw_data_prove_it():
+    alarms = scan("gold", "anomalies_temporal_verified").collect()
+    assert "measurement error" not in alarms["spike_verdict"].drop_nulls().to_list()
+    errors = alarms.filter(pl.col("stuck_verdict") == "measurement error")
+    assert errors["raw_constant"].all()
