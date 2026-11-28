@@ -2,8 +2,8 @@ reason,station_days
 spike: isolated,1097
 spike: corroborated by another analyzer,916
 stuck: frozen raw signal,41
-contextual: not confirmed (stable ≥ 0.9),15
-point: not confirmed (significant (q = 0.05) and stable ≥ 0.5),14
-point: regional episode,12
+point: not confirmed (stable ≥ 0.9),13
+contextual: not confirmed (stable ≥ 0.9),12
 contextual: repeated in the month,11
-stuck: raw signal varies,6
+point: regional episode,9
+stuck: raw signal varies,4
