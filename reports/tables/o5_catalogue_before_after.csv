@@ -1,5 +1,5 @@
 type,detected,confirmed,removed,removed_pct
-point,133,65,68,51.12782
+point,133,76,57,42.857143
 contextual,133,23,110,82.706767
 spike,1885,1885,0,0.0
 stuck sensor,160,41,119,74.375

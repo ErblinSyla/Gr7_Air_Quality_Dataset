@@ -1,10 +1,12 @@
 set,check,precision,recall,f1,fbeta,fpr,flagged,false_discoveries
 selection,none (detector alone),0.32431,0.296376,0.309713,0.318309,0.000618,3379.333333,2283.333333
+selection,not corroborated (other analyzer ≤ 2),0.449776,0.235262,0.308925,0.380395,0.000288,1934.0,1064.0
 selection,not corroborated (other analyzer ≤ 3),0.430929,0.251217,0.317388,0.376978,0.000332,2155.333333,1226.333333
 selection,not corroborated (other analyzer ≤ 5),0.405323,0.267622,0.322376,0.367497,0.000393,2441.333333,1451.666667
 selection,not corroborated (other analyzer ≤ 10),0.366607,0.281864,0.318695,0.34581,0.000487,2843.0,1800.666667
 selection,not corroborated (other analyzer ≤ 20),0.339961,0.29223,0.314292,0.329205,0.000568,3178.666667,2098.0
 fresh,none (detector alone),0.331185,0.305661,0.317911,0.325744,0.000618,3413.0,2282.666667
+fresh,not corroborated (other analyzer ≤ 2),0.465147,0.250225,0.325401,0.396956,0.000288,1989.333333,1064.0
 fresh,not corroborated (other analyzer ≤ 3),0.443561,0.264287,0.33122,0.390572,0.000332,2203.333333,1226.0
 fresh,not corroborated (other analyzer ≤ 5),0.414779,0.277718,0.332684,0.377516,0.000392,2476.0,1449.0
 fresh,not corroborated (other analyzer ≤ 10),0.376198,0.292951,0.329396,0.355967,0.000486,2879.666667,1796.333333

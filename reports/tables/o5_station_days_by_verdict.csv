@@ -1,5 +1,5 @@
 verdict,station_days
-measurement error,1149
-real event,797
-false discovery,260
-undetermined,54
+real event,1083
+undetermined,886
+false discovery,250
+measurement error,41

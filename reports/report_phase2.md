@@ -67,23 +67,25 @@ PR-AUC; the chosen settings were then applied to the real data.
    instrument (F1 0.03) and is reported as a limitation.
 6. **The anomalies are both real events and faults.** The strongest regional event, 5 stations on the same day at the end of March 2020 with a low PM2.5/PM10 ratio, is the Central Asian dust incursion documented in the literature ([Tositti et al., 2022](https://acp.copernicus.org/articles/22/4047/2022/)). Other examples: an SO2 episode at one station
    (Mitrovica, May 2020), single-hour SO2 and NO peaks near industry and traffic, and runs of NO2 = 0 that were created
-   when phase I set small negative readings to zero. That is why nothing is removed: the reason for every anomaly
+   when phase I set small negative readings to zero. That is why no measured value is removed: the reason for every anomaly
    decides whether it is an error or an important pollution episode.
 7. **Avoiding false discoveries (section 5).** On simulated data without any anomaly, the 99th-percentile rule still
-   flags 133 days, while the Bonferroni correction (the idea of Grubbs' test) flags practically none: without a
-   correction for multiple testing, part of every list of anomalies is noise. Every detection was therefore checked
-   with independent evidence, evaluated on fresh injections: significance (χ² test on log values, Bonferroni) and
-   stability (repeated SRSWOR samples) for point and contextual
-   anomalies (precision 0.47 → 0.59 and
-   0.29 → 0.59), corroboration by another
-   analyzer for spikes, and the raw signal for stuck sensors (0.68 →
-   0.91). In the real data, 68 of
-   133 point, 110 of
+   flags 133 days, while the Bonferroni correction (the idea of Grubbs' test)
+   flags practically none: without a correction for multiple testing, part of every list of anomalies is noise. Every
+   detection was therefore checked with independent evidence, evaluated on fresh injections: significance (χ² test on
+   log values, Bonferroni) and stability (repeated SRSWOR samples) for point and contextual anomalies (precision
+   0.47 → 0.59 and
+   0.29 → 0.59, at the cost of recall:
+   0.47 → 0.40 and
+   0.29 → 0.16; regional episodes such as the dust
+   of March 2020 are always kept), corroboration by another analyzer for spikes, and the raw signal for stuck sensors
+   (0.68 → 0.91). In the real data,
+   57 of 133 point, 110 of
    133 contextual and 119 of
    160 stuck-sensor station-days are false discoveries, and
-   260 of 2,260 station-days are removed from the catalogue. The rest are
-   labelled measurement error (1,149), real event (797)
-   or undetermined (54).
+   250 of 2,260 station-days are removed from the catalogue. The rest are
+   labelled measurement error (41, proven by the raw data), real event
+   (1,083) or undetermined (886).
 
 **Limitations.** The injected anomalies are simplified models of real faults; there are no confirmed labels for the
 real data; the data set has no meteorological data (the other stations are used as a proxy); drift needs a reference
@@ -1098,7 +1100,9 @@ natural variation ("values in the tails of a Gaussian distribution"). A detectio
 false discovery, and so is a detection whose claimed cause turns out to be wrong (a "frozen sensor" whose raw signal was
 moving). The lecture's rule is that anomalies caused by errors are corrected or removed, while anomalies from a
 different mechanism are of the greatest interest. This section therefore gives every detection one of four verdicts:
-**false discovery** (removed from the catalogue), **measurement error**, **real event** or **undetermined**.
+**false discovery** (removed from the catalogue), **measurement error** (only where the raw data prove it),
+**real event** or **undetermined** (a real anomaly whose cause cannot be decided from the data, with the evidence in
+the column `reason`).
 
 The section is built from the methods of the lectures: the statistical approach of week VII (z-score threshold,
 Mahalanobis distance as the test statistic, Grubbs' test, which divides α by 2N because N values are tested – the same
@@ -1248,7 +1252,9 @@ discovery.
 
 Both kinds of evidence remove more false than true detections: significance removes the days that are locally sparse
 for LOF but not unusual for the multivariate model, and stability removes the borderline days. The stricter the check,
-the higher the precision and the lower the recall. **Choice (highest F0.5): stable ≥ 0.9**. Precision rises from 0.47 to
+the higher the precision and the lower the recall. (A further rule, PM2.5 above PM10 beyond the tolerance of phase
+I = physically impossible = measurement error, never fires: phase I already removed these hours.)
+**Choice (highest F0.5): stable ≥ 0.9**. Precision rises from 0.47 to
 0.59 (FDR from 0.53 to
 0.41), and recall falls from 0.47 to
 0.40.
@@ -1273,8 +1279,12 @@ flagged days. The residuals are robust z-scores with heavy tails, so most days i
 Stability separates much better: a wrong-season or wrong-station day stays unusual in every sample, while a normal day
 at the edge of its context group does not. **Choice (highest F0.5): stable ≥ 0.9**. Precision rises from
 0.29 to 0.59, at the cost of recall
-(0.29 → 0.16). The contextual detector was the
-least precise detector (71% of its alarms false), so this is where the most false discoveries are removed.
+(0.29 → 0.16); F1 falls from
+0.29 to 0.25. The contextual detector was the least
+precise detector (71% of its alarms false), so the check removes most of its alarms: the
+remaining ones are much more reliable, but 44%
+of the real contextual anomalies that the detector found are removed as well. This is the price of the strict check, and the reason why the removed days stay in the catalogue
+with their reason.
 
 **Spikes** (t = 30; fresh injections; precision on hours, recall on spikes):
 
@@ -1282,6 +1292,7 @@ least precise detector (71% of its alarms false), so this is where the most fals
 | check | precision | recall | f1 | F0.5 | false_discoveries |
 |---|---|---|---|---|---|
 | none (detector alone) | 0.331 | 0.306 | 0.318 | 0.326 | 2282.7 |
+| not corroborated (other analyzer ≤ 2) | 0.465 | 0.25 | 0.325 | 0.397 | 1064.0 |
 | not corroborated (other analyzer ≤ 3) | 0.444 | 0.264 | 0.331 | 0.391 | 1226.0 |
 | not corroborated (other analyzer ≤ 5) | 0.415 | 0.278 | 0.333 | 0.378 | 1449.0 |
 | not corroborated (other analyzer ≤ 10) | 0.376 | 0.293 | 0.329 | 0.356 | 1796.3 |
@@ -1289,11 +1300,18 @@ least precise detector (71% of its alarms false), so this is where the most fals
 
 
 On the injected data, 2,283 of 3,413 alarms are natural peaks.
-These are much more often corroborated by another analyzer than the injected faults are. **Choice:
-not corroborated (other analyzer ≤ 3)**. Precision rises from 0.33 to 0.44.
+These are much more often corroborated by another analyzer than the injected faults are. But the check also has a
+cost: 18% of the injected faults that the detector found are corroborated *by chance* (another
+analyzer happens to change strongly in the same hour) and are lost. The lower the limit t of the other analyzer, the
+more false alarms are removed, but also the more real faults (14% at t = 3, 18%
+at t = 2). The grid stops at t = 2 on purpose: below about two robust standard deviations a change of
+another analyzer is ordinary hour-to-hour noise, and "corroborated" would only mean that another pollutant changed at
+all. **Choice:
+not corroborated (other analyzer ≤ 2)**. Precision rises from 0.33 to 0.47.
 A corroborated spike is not deleted as an anomaly. It is a **real short event** (e.g. traffic or a plume that raises NO
-and CO together), so it is a false discovery *of a sensor fault*. An uncorroborated spike remains a **measurement
-error**.
+and CO together), so it is a false discovery *of a sensor fault*. An uncorroborated spike is **undetermined**, a
+possible fault: a real plume can also reach only one analyzer, e.g. SO2 from a chimney near the station, and the data
+cannot tell the two apart.
 
 **Stuck sensors** (L = 4 h; fresh injections; precision on hours, recall on runs):
 
@@ -1342,7 +1360,7 @@ Summary of the chosen checks (fresh injections):
 |---|---|---|---|---|---|---|---|---|---|
 | point | stable ≥ 0.9 | 0.468 | 0.471 | 0.469 | 0.468 | 0.589 | 0.398 | 0.475 | 0.537 |
 | contextual | stable ≥ 0.9 | 0.291 | 0.293 | 0.292 | 0.291 | 0.594 | 0.163 | 0.255 | 0.387 |
-| spike | not corroborated (other analyzer ≤ 3) | 0.331 | 0.306 | 0.318 | 0.326 | 0.444 | 0.264 | 0.331 | 0.391 |
+| spike | not corroborated (other analyzer ≤ 2) | 0.331 | 0.306 | 0.318 | 0.326 | 0.465 | 0.25 | 0.325 | 0.397 |
 | stuck sensor | raw signal also constant | 0.685 | 0.93 | 0.789 | 0.723 | 0.914 | 0.928 | 0.921 | 0.917 |
 
 
@@ -1353,23 +1371,31 @@ The chosen checks were applied to the real detections of sections 1–3:
 
 | type | false discovery | measurement error | real event | undetermined |
 |---|---|---|---|---|
-| point | 68 | 0 | 9 | 56 |
-| contextual | 110 | 11 | 0 | 12 |
-| spike (hours) | 0 | 1235 | 1068 | 0 |
+| point | 57 | 0 | 26 | 50 |
+| contextual | 110 | 0 | 0 | 23 |
+| spike (hours) | 0 | 0 | 1228 | 1075 |
 | stuck sensor (hours) | 871 | 222 | 0 | 0 |
 
 
 
 ![o5_verdicts](figures/o5_verdicts.png)
 
-- **Point:** 68 of 133 days are not confirmed and
-  removed. 9 of the confirmed days belong to a **regional episode** (≥ 3
-  stations on the same date: 2020-03-28, 2020-05-15) and are real events.
+- **Point:** 57 of 133 days are not confirmed and
+  removed. 26 days belong to a **regional episode**: ≥ 3 stations flagged on the
+  same date (2020-03-20, 2020-03-27, 2020-03-28, 2020-03-29, 2020-05-15, 2021-02-17, 2021-08-17). They are kept as real events, also the 11 of them that
+  are not stable on their own: the stations are counted *before* any day is removed, because the agreement of several
+  independent stations is evidence of its own (like the second analyzer for a spike). It is strong evidence: if the
+  detector flagged days at random, a date with ≥ 3 flagged stations would be expected
+  0.1 times in the whole period; there are 7. The
+  dust episode of March 2020 (section 1.12) is therefore kept completely. A window of ±1 day is not used: by chance it
+  would already give 3 "regional" dates.
 - **Contextual:** 110 of 133 days are removed.
-  11 confirmed days repeat at the same station, pollutant and month in the same direction, which is a
-  suspected instrument problem. The largest group: 3 days of O3 at XK0011A in 2023-07, all lower than usual.
-- **Spikes:** 1,068 of 2,303 spike hours are
-  corroborated by another analyzer (real short events), and 1,235 remain isolated faults.
+  11 confirmed days repeat at the same station, pollutant and month in the same direction. This points to
+  an instrument problem, but without the log of the instrument it is not proven, so they stay undetermined with this
+  reason. The largest group: 3 days of O3 at XK0011A in 2023-06, all lower than usual.
+- **Spikes:** 1,228 of 2,303 spike hours are
+  corroborated by another analyzer (real short events), and 1,075 are isolated (possible faults,
+  undetermined).
 - **Stuck sensors:** 871 of 1,093 stuck hours
   are false discoveries (the raw signal varied), and 222 hours are frozen in the raw signal
   too.
@@ -1380,7 +1406,7 @@ in the catalogue as a real event or an error):
 
 | type | detected | confirmed | removed | removed_pct |
 |---|---|---|---|---|
-| point | 133 | 65 | 68 | 51.128 |
+| point | 133 | 76 | 57 | 42.857 |
 | contextual | 133 | 23 | 110 | 82.707 |
 | spike | 1885 | 1885 | 0 | 0.0 |
 | stuck sensor | 160 | 41 | 119 | 74.375 |
@@ -1391,13 +1417,13 @@ Verdict of the station-days (the most serious verdict of the detections of the d
 
 | verdict | station_days |
 |---|---|
-| measurement error | 1149 |
-| real event | 797 |
-| false discovery | 260 |
-| undetermined | 54 |
+| real event | 1083 |
+| undetermined | 886 |
+| false discovery | 250 |
+| measurement error | 41 |
 
 
-Of the 2,260 station-days of the catalogue, **260 are removed**, because every detection of the
+Of the 2,260 station-days of the catalogue, **250 are removed**, because every detection of the
 day is a false discovery. They remain in `data/gold/anomaly_catalogue_verified.parquet` with `removed = true` and the
 reason, so the decision can be traced and reversed. Evidence on the kept days (a kept day can also carry a removed
 detection, e.g. a confirmed spike and an unconfirmed point anomaly):
@@ -1405,13 +1431,13 @@ detection, e.g. a confirmed spike and an unconfirmed point anomaly):
 
 | reason | station_days |
 |---|---|
-| spike: isolated | 1097 |
-| spike: corroborated by another analyzer | 916 |
+| spike: corroborated by another analyzer | 1058 |
+| spike: isolated (possible fault) | 955 |
 | stuck: frozen raw signal | 41 |
-| point: not confirmed (stable ≥ 0.9) | 13 |
+| point: regional episode | 26 |
+| point: not confirmed (stable ≥ 0.9) | 12 |
 | contextual: not confirmed (stable ≥ 0.9) | 12 |
-| contextual: repeated in the month | 11 |
-| point: regional episode | 9 |
+| contextual: repeated in the month (suspected instrument problem) | 11 |
 | stuck: raw signal varies | 4 |
 
 
@@ -1449,6 +1475,8 @@ anomaly.
 | Stability with repeated SRSWOR samples | a real anomaly does not depend on which other days are in the data |
 | The χ² p-value is never used alone | the real data has heavier tails than a Gaussian (9.7% of the days below α = 0.01) |
 | A corroborated spike is a real event, not a fault | a fault of one analyzer cannot appear in an independent instrument at the same hour |
+| An isolated spike is undetermined, not a measurement error | a real plume can reach a single analyzer; "measurement error" only where the raw data prove it |
+| Regional episodes counted before the removal, on the same date | the agreement of ≥ 3 stations is independent evidence (0.1 such dates expected by chance); a ±1 day window would be too loose |
 | A flat line that exists only after cleaning is a false discovery | the raw signal shows that the analyzer was not frozen |
 | False discoveries are removed from the catalogue, the measurements are not changed | removing a detection is a decision about the alarm, not about the value; measurement errors are marked (`verdict`) so that the next analysis can exclude them |
 
