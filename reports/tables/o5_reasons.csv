@@ -1,0 +1,9 @@
+reason,station_days
+spike: corroborated by another analyzer,1058
+spike: isolated (possible fault),955
+stuck: frozen raw signal,41
+point: regional episode,26
+point: not confirmed (stable ≥ 0.9),12
+contextual: not confirmed (stable ≥ 0.9),12
+contextual: repeated in the month (suspected instrument problem),11
+stuck: raw signal varies,4

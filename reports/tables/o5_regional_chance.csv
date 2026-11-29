@@ -1,0 +1,3 @@
+rule,share_flagged,expected_dates_by_chance,observed_dates
+"≥ 3 stations, same date",0.010026,0.108462,7
+"≥ 3 stations, window of ±1 day",0.029776,2.588553,7
