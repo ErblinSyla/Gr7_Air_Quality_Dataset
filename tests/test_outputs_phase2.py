@@ -92,7 +92,7 @@ def test_catalogue_combines_all_types():
 def test_report_phase2():
     report = (REPORTS / "report_phase2.md").read_text(encoding="utf-8")
     figures = re.findall(r"\(figures/([^)]+)\)", report)
-    assert len(figures) == 16 and all((REPORTS / "figures" / f).exists() for f in figures)
+    assert len(figures) == 22 and all((REPORTS / "figures" / f).exists() for f in figures)
     assert "{" not in report and "}" not in report and " None " not in report
     for title in ("## Summary", "Isolation Forest (comparison method", "Is the 99th percentile only chosen",
                   "Tositti et al.", "Regional level (weather proxy)", "## 1. Point anomalies", "## 2. Contextual anomalies", "## 3. Collective anomalies",
