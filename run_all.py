@@ -2,8 +2,8 @@
 section (sections); then builds the report of every phase that was run completely.
 
 Phase I  (first_phase):  p1–p5 and appendix x → reports/report_phase1.md
-Phase II (second_phase): anomaly detection – o1 point, o2 contextual, o3 collective (hourly), o4 summary,
-                         o5 avoiding false discoveries → reports/report_phase2.md
+Phase II (second_phase): EDA, then anomaly detection – o1 point, o2 contextual, o3 collective (hourly),
+                         o4 summary, o5 avoiding false discoveries → reports/report_phase2.md
 
 Usage: python run_all.py [phase1 | phase2 | p1 o1 ...]   (no argument: both phases)"""
 
@@ -32,6 +32,7 @@ PHASES = {
         "x": "first_phase.x_beyond_lectures",
     },
     "phase2": {
+        "eda": "second_phase.eda",
         "o1": "second_phase.o1_point_anomalies",
         "o2": "second_phase.o2_contextual_anomalies",
         "o3": "second_phase.o3_collective_anomalies",
@@ -145,20 +146,21 @@ def build_report_phase2() -> None:
     report = f"""# Phase II report: anomaly detection in the air quality data of Kosovo
 
 **Data set:** the cleaned measurements of phase I (EEA Air Quality, country XK, E1a, CC BY 4.0): station-day means
-(`data/gold/daily.parquet`) and hourly series (`data/gold/hourly_long/`). This phase **detects** anomalies and then
-removes the detections that are false discoveries (section 5); no measured value is changed or removed.
+(`data/gold/daily.parquet`) and hourly series (`data/gold/hourly_long/`). This phase first explores the p4 hourly sample, then **detects** anomalies and checks the detections for false
+discoveries (section 5); no measured value is changed or removed.
 
 **Approach.** An anomaly (outlier) is an object that differs from most other objects. Following the lecture it can be
 caused by a measurement error, by natural variation or by a different mechanism (a real pollution episode), and it has
 one of three structures. Every structure needs its own representation of the data and its own methods:
 
-| Section | Type of anomaly (lecture) | Representation | Methods | Evaluated with injected |
-|---|---|---|---|---|
-| 1 | point | station-day: six daily means | KNN distance, LOF, K-Means, Mahalanobis, one-class SVM (z-score as baseline) | gain error, sensor at zero, PM2.5 > PM10 |
-| 2 | contextual | station-day relative to its station × month | robust z-score and LOF on the context residuals | wrong season, wrong station |
-| 3 | collective | hourly series of every station and pollutant | isolated-spike, stuck-sensor and drift detectors | spikes, frozen runs, drifts |
-| 4 | summary | all flags together | catalogue of all anomalies | – |
-| 5 | avoiding false discoveries | every detection as a test of "normal" | null data, Bonferroni (as Grubbs), skewness (SK2), Bayes (base rate), fresh injections; significance, stability (SRSWOR), corroboration, provenance | all of the above, chosen and reported on different seeds |
+| Section | Analysis | Representation / method | Validation |
+|---|---|---|---|
+| 0 | Exploratory data analysis | p4 stratified hourly sample; distributions, station/season groups and pollutant associations | summary statistics, pairwise sample counts, Pearson/Spearman and seasonal comparisons |
+| 1 | point | station-day: six daily means; KNN distance, LOF, K-Means, Mahalanobis, one-class SVM (z-score baseline) | gain error, sensor at zero, PM2.5 > PM10 |
+| 2 | contextual | station-day relative to its station × month; robust z-score and LOF on context residuals | wrong season, wrong station |
+| 3 | collective | hourly series of every station and pollutant; isolated-spike, stuck-sensor and drift detectors | spikes, frozen runs, drifts |
+| 4 | summary | all flags together; anomaly catalogue | – |
+| 5 | avoiding false discoveries | each detection tested against normal behavior; null data, Bonferroni, SK2, base rates, fresh injections, stability and corroboration | separate seeds and independent checks |
 
 The setting is **unsupervised** (no labels), so every method follows the three steps of the lecture – build a profile
 of normal behaviour, measure how far every observation is from it (the anomaly score), flag the largest scores – and
