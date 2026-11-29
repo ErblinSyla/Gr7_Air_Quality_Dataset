@@ -189,7 +189,7 @@ def main() -> None:
         if all(name in selected for name in PHASES[phase]):
             build()
             built.append(path)
-    print(f"Done: {', '.join(selected)} ({total:.0f} s)" + (f" → {', '.join(built)}" if built else
+    print(f"Done: {', '.join(selected)} ({total:.0f} s)" + (f" -> {', '.join(built)}" if built else
           "; run a whole phase to rebuild its report"))
 
 
