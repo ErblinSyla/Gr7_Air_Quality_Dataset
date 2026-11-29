@@ -9,10 +9,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from figures.second_phase.eda import make  # noqa: E402
-from sections.second_phase.eda import render  # noqa: E402
-from steps.second_phase.eda import run  # noqa: E402
-from utils import write_section  # noqa: E402
+from figures.second_phase.eda import make
+from sections.second_phase.eda import render
+from steps.second_phase.eda import run
+from utils import write_section
 
 
 def main() -> None:
