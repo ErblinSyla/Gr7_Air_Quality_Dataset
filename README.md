@@ -29,6 +29,17 @@ One phase can be run with `.venv/Scripts/python run_all.py phase1` or `... phase
 phase I, so phase I must have run once). Single steps can be re-run with e.g. `.venv/Scripts/python run_all.py p3`
 (each step reads the output of the previous one; the report of a phase is rebuilt only when all its steps run).
 
+## Phase II: Exploratory Data Analysis
+The EDA is step `eda` of Phase II. `python run_all.py phase2` runs it before anomaly detection and includes its section in `reports/report_phase2.md`. Phase I must have produced `data/gold/sample_10pct.parquet`.
+
+```powershell
+.\.venv\Scripts\python.exe run_all.py phase2
+```
+
+The standalone `.venv/Scripts/python run_eda.py` refreshes only the EDA section and its tables/figures; pass
+`--input path\to\sample.parquet` to analyze another compatible sample. It does not change the input. The full
+Phase II run rebuilds the integrated report after running all Phase II steps.
+
 ## Tests
 ```bash
 .venv/Scripts/python -m pytest -q
