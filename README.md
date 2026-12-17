@@ -40,6 +40,16 @@ The standalone `.venv/Scripts/python run_eda.py` refreshes only the EDA section 
 `--input path\to\sample.parquet` to analyze another compatible sample. It does not change the input. The full
 Phase II run rebuilds the integrated report after running all Phase II steps.
 
+## Phase III: data for Power BI
+```bash
+.venv/Scripts/python export_powerbi.py
+```
+Writes clean CSV tables (star schema) to `data/powerbi/`: `dim_station`, `dim_pollutant` (WHO 2021 24-hour
+guidelines, EU daily limits), `dim_date`, `fact_daily` (one row per station × pollutant × day; `daily_mean` = measured,
+valid days only), `fact_hourly_profile` (mean by hour of the day), `fact_anomaly_day` / `fact_anomaly_type` (verified
+anomaly catalogue of phase II) and `fact_station_day_pca` (station-days in the plane of the first two principal
+components). `powerbi/theme_gr7.json` is the report theme (View → Themes → Browse for themes).
+
 ## Tests
 ```bash
 .venv/Scripts/python -m pytest -q
