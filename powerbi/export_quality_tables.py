@@ -38,3 +38,35 @@ def write_rows(path: Path, columns: list[str], rows: list[dict[str, object]]) ->
         writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+        
+
+def fact_annual_coverage() -> list[dict[str, object]]:
+    """One row per station × pollutant × year; coverage is a 0–1 proportion."""
+    columns, source_rows = read_rows(TABLES / "p4_annual_coverage.csv")
+    year_columns = [c for c in columns if c not in {"station_id", "pollutant"}]
+    rows = []
+    for row in source_rows:
+        for year in year_columns:
+            rows.append({
+                "station_id": row["station_id"],
+                "pollutant": POLLUTANT_LABELS.get(row["pollutant"], row["pollutant"]),
+                "year": int(year),
+                "coverage": float(row[year]),
+            })
+    return sorted(rows, key=lambda r: (r["station_id"], r["pollutant"], r["year"]))
+
+
+def fact_series_completeness() -> list[dict[str, object]]:
+    """One row per station × pollutant with missing-hour totals over the period."""
+    columns, source_rows = read_rows(TABLES / "p1_quality_completeness_series.csv")
+    rows = []
+    for row in source_rows:
+        rows.append({
+            "station_id": row["station_id"],
+            "pollutant": POLLUTANT_LABELS.get(row["pollutant"], row["pollutant"]),
+            "rows": int(row["rows"]),
+            "expected_hours": int(row["expected_hours"]),
+            "hours_without_row": int(row["hours_without_row"]),
+            "pct_without_row": float(row["pct_without_row"]),
+        })
+    return sorted(rows, key=lambda r: (r["station_id"], r["pollutant"]))
