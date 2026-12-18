@@ -38,7 +38,7 @@ def write_rows(path: Path, columns: list[str], rows: list[dict[str, object]]) ->
         writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
-        
+
 
 def fact_annual_coverage() -> list[dict[str, object]]:
     """One row per station × pollutant × year; coverage is a 0–1 proportion."""
@@ -70,3 +70,26 @@ def fact_series_completeness() -> list[dict[str, object]]:
             "pct_without_row": float(row["pct_without_row"]),
         })
     return sorted(rows, key=lambda r: (r["station_id"], r["pollutant"]))
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    coverage = fact_annual_coverage()
+    completeness = fact_series_completeness()
+    write_rows(
+        OUT / "fact_annual_coverage.csv",
+        ["station_id", "pollutant", "year", "coverage"],
+        coverage,
+    )
+    write_rows(
+        OUT / "fact_series_completeness.csv",
+        ["station_id", "pollutant", "rows", "expected_hours", "hours_without_row", "pct_without_row"],
+        completeness,
+    )
+    print(f"fact_annual_coverage: {len(coverage):,} rows")
+    print(f"fact_series_completeness: {len(completeness):,} rows")
+    print(f"Wrote Power BI quality tables to: {OUT}")
+
+
+if __name__ == "__main__":
+    main()
