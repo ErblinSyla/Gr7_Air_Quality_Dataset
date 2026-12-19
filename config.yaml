@@ -156,3 +156,9 @@ false_discoveries:
   corroboration_t: [2, 3, 5, 10, 20]     # spike score of another analyzer in the same hour that confirms a real event
   regional_min_stations: 3            # a confirmed point anomaly at this many stations on one date = regional event
   base_rates: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1]
+
+# Phase III: export for Power BI (export_powerbi.py → data/powerbi/*.csv)
+powerbi:
+  order: ["PM2_5", "PM10", "NO2", "O3", "SO2", "CO", "NO", "NOx"]
+  who_24h: {PM2_5: 15, PM10: 45, NO2: 25, SO2: 40, CO: 4}   # WHO Air Quality Guidelines 2021, 24-hour mean
+  eu_daily: {PM10: 50, SO2: 125}                           # EU Directive 2008/50/EC, daily limit values
