@@ -21,3 +21,12 @@ DIVIDE (
     [Station-pollutant-years below 90% coverage],
     COUNTROWS ( fact_annual_coverage )
 )
+
+Hours without a row =
+SUM ( fact_series_completeness[hours_without_row] )
+
+Expected hours =
+SUM ( fact_series_completeness[expected_hours] )
+
+Missing-hour share =
+DIVIDE ( [Hours without a row], [Expected hours] )
