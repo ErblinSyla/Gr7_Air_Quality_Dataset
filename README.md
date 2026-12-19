@@ -50,6 +50,15 @@ valid days only), `fact_hourly_profile` (mean by hour of the day), `fact_anomaly
 anomaly catalogue of phase II) and `fact_station_day_pca` (station-days in the plane of the first two principal
 components). `powerbi/theme_gr7.json` is the report theme (View → Themes → Browse for themes).
 
+```bash
+.venv/Scripts/python powerbi/export_powerbi_multidim.py
+```
+Writes the tables of the pages "Të dhënat shumëdimensionale" and "Analiza me AI" to `data/powerbi/`:
+`fact_correlation` (Pearson and Spearman of the 6 pollutants, all year and per season), `fact_profile_z` (z-scores of
+the station-day means by point status, for the parallel-coordinates profile), `dim_pca_variance` (explained variance of
+PC1 and PC2) and `fact_hourly_sample` (the 10% hourly sample with time of day, day type, season and heating season, for
+Key Influencers and the Decomposition Tree).
+
 ## Tests
 ```bash
 .venv/Scripts/python -m pytest -q
